@@ -1,0 +1,30 @@
+# Documentazione Jisshi
+
+## Prodotto
+
+- [Visione e perimetro](product/vision.md)
+- [Mappa dei moduli](product/module-map.md)
+- [Prima versione utilizzabile](product/first-usable-release.md)
+- [Roadmap](product/roadmap.md)
+- [Attività pianificate](product/backlog.md)
+- [Ruoli e permessi](product/roles-permissions.md)
+
+## Architettura
+
+- [Architettura generale](architecture/overview.md)
+- [Installazione su hosting condiviso](architecture/shared-hosting.md)
+- [Decisioni architetturali](architecture/decisions.md)
+- [Modello dati](architecture/data-model.md)
+
+## Design, sicurezza e operazioni
+
+- [Design system e interfacce](design/design-system.md)
+- [Modello delle minacce](security/threat-model.md)
+- [Sicurezza e test automatici](security/testing.md)
+- [Privacy e conformità](compliance/privacy-compliance.md)
+- [Operazioni e rilasci](operations/releases.md)
+- [Guida di prova 0.1](operations/first-release-guide.md)
+- [Diario di sviluppo](development-log.md)
+- [Changelog](../CHANGELOG.md)
+
+- [Come aggiornare Jisshi](operations/updating.md)

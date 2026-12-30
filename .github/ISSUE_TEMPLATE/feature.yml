@@ -1,0 +1,31 @@
+name: Funzionalità
+description: Proporre una funzione o un miglioramento
+title: "[Funzione] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: bisogno
+    attributes:
+      label: Bisogno
+      description: Chi deve fare cosa e perché?
+    validations:
+      required: true
+  - type: textarea
+    id: regole
+    attributes:
+      label: Regole ed eccezioni
+      description: Ordini di scuola, tipologie, ruoli e casi particolari.
+  - type: textarea
+    id: accettazione
+    attributes:
+      label: Criteri di accettazione
+      description: Come verifichiamo che la funzione sia completa?
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: La issue non contiene dati reali di studenti, famiglie o personale.
+          required: true

@@ -1,0 +1,514 @@
+<?php
+declare(strict_types=1);
+
+/*
+ * Test Jisshi senza dipendenze a pagamento.
+ * Uso: php tests/run.php
+ * Costruisce il pacchetto release e lo serve da un mock GitHub locale:
+ * l'app temporanea parte da solo bootstrap index.php.
+ * Opzionale: JISSHI_TEST_DB_HOST/PORT/NAME/USER/PASS per usare MySQL/MariaDB esistente.
+ * Senza variabili DB, avvia una MariaDB temporanea se i binari sono disponibili.
+ */
+
+$root = dirname(__DIR__);
+$failures = [];
+$checks = 0;
+$processes = [];
+$tempDirs = [];
+
+function check(bool $condition, string $label): void {
+    global $failures, $checks;
+    $checks++;
+    if ($condition) {
+        echo "[OK] $label\n";
+    } else {
+        echo "[FAIL] $label\n";
+        $failures[] = $label;
+    }
+}
+function contains(string $haystack, string $needle): bool { return str_contains($haystack, $needle); }
+function run_cmd(array $command): array {
+    $cmd = implode(' ', array_map('escapeshellarg', $command)) . ' 2>&1';
+    exec($cmd, $out, $code);
+    return [$code, implode("\n", $out)];
+}
+function free_port(): int {
+    $socket = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
+    if (!$socket) throw new RuntimeException('Porta libera non disponibile');
+    $name = stream_socket_get_name($socket, false);
+    fclose($socket);
+    return (int)substr($name, strrpos($name, ':') + 1);
+}
+function wait_tcp(int $port, int $seconds = 30): bool {
+    $deadline = time() + $seconds;
+    while (time() < $deadline) {
+        $fp = @fsockopen('127.0.0.1', $port, $errno, $errstr, 1);
+        if ($fp) { fclose($fp); return true; }
+        usleep(200000);
+    }
+    return false;
+}
+function start_process(array $command, string $logFile) {
+    global $processes;
+    $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $logFile, 'a'], 2 => ['file', $logFile, 'a']];
+    $process = proc_open($command, $descriptors, $pipes);
+    if (!is_resource($process)) throw new RuntimeException('Impossibile avviare: ' . implode(' ', $command));
+    fclose($pipes[0]);
+    $processes[] = $process;
+    return $process;
+}
+function cleanup(): void {
+    global $processes, $tempDirs;
+    foreach (array_reverse($processes) as $process) {
+        if (is_resource($process)) {
+            proc_terminate($process);
+            proc_close($process);
+        }
+    }
+    if (getenv('JISSHI_TEST_KEEP')) return;
+    foreach ($tempDirs as $dir) {
+        if (is_dir($dir)) exec('rm -rf ' . escapeshellarg($dir));
+    }
+}
+register_shutdown_function('cleanup');
+
+function http(string $method, string $url, ?string $cookieJar = null, array $fields = [], array $headers = [], array $files = []): array {
+    $args = ['curl', '-sS', '-i', '-X', $method];
+    if ($cookieJar) { $args[] = '-b'; $args[] = $cookieJar; $args[] = '-c'; $args[] = $cookieJar; }
+    foreach ($headers as $header) { $args[] = '-H'; $args[] = $header; }
+    foreach ($fields as $key => $value) {
+        if ($files) { $args[] = '-F'; $args[] = $key . '=' . $value; }
+        else { $args[] = '--data-urlencode'; $args[] = $key . '=' . $value; }
+    }
+    foreach ($files as $key => $path) { $args[] = '-F'; $args[] = $key . '=@' . $path; }
+    $args[] = $url;
+    [$code, $raw] = run_cmd($args);
+    if ($code !== 0) throw new RuntimeException('curl fallito: ' . $raw);
+    $parts = preg_split("/\r\n\r\n|\n\n/", $raw, 2);
+    $head = $parts[0] ?? '';
+    $body = $parts[1] ?? '';
+    preg_match('/HTTP\/[0-9.]+ ([0-9]+)/', $head, $m);
+    return ['status' => (int)($m[1] ?? 0), 'headers' => $head, 'body' => $body];
+}
+function csrf(string $body): string {
+    if (!preg_match('/name="_csrf" value="([^"]+)"/', $body, $m)) throw new RuntimeException('CSRF non trovato');
+    return $m[1];
+}
+function login(string $base, string $jar, string $email, string $password): array {
+    $page = http('GET', $base, $jar);
+    return http('POST', $base, $jar, [
+        '_csrf' => csrf($page['body']), 'action' => 'login', 'email' => $email, 'password' => $password,
+    ]);
+}
+
+// --- Test statici ---
+$index = file_get_contents($root . '/index.php');
+$application = file_get_contents($root . '/app/application.php');
+foreach (['index.php', 'app/application.php', 'tools/build-release.php', 'tests/run.php'] as $file) {
+    [$code] = run_cmd(['php', '-l', $root . '/' . $file]);
+    check($code === 0, "Sintassi PHP: $file");
+}
+check(contains($application, 'Content-Security-Policy') && contains($index, 'Content-Security-Policy'), 'CSP presente');
+check(contains($application, 'Strict-Transport-Security'), 'HSTS su HTTPS presente');
+check(contains($application, "'cookie_httponly'=>true") && contains($application, "'cookie_samesite'=>'Lax'") && contains($application, "'cookie_secure'=>is_https()"), 'Cookie sessione HttpOnly/SameSite/Secure su HTTPS');
+check(contains($application, 'session_regenerate_id(true)'), 'Rigenerazione sessione presente');
+check(contains($application, 'login_attempts') && contains($application, 'Retry-After'), 'Rate limiting login presente');
+check(contains($application, 'hash_equals($expected,$provided)'), 'Token cron con confronto timing-safe');
+check(contains($application, 'backup_columns()'), 'Whitelist colonne restore presente');
+check(!preg_match('/\b(eval|unserialize)\s*\(/', $index . $application), 'Nessun eval/unserialize');
+check(!contains($index . $application, '$_REQUEST'), 'Nessun uso di $_REQUEST');
+check(!contains($application, "h(\$e->getMessage())"), 'Errori DB senza dettaglio tecnico');
+check(contains($application, 'demo_enabled'), 'Credenziali demo mostrate solo se demo attiva');
+check(contains($application, 'Piattaforma vuota') && contains($application, 'superadmin_name'), 'Installer crea piattaforma vuota con superadmin');
+check(!contains($application, 'name="school_name"') && !contains($application, 'name="demo"'), 'Installer senza campi scuola/demo');
+check(contains($application, 'require_superadmin') && contains($application, 'platform_roles'), 'Gestione scuole riservata al superadmin');
+check(contains($application, 'empty-state') && contains($application, 'main-nav') && contains($application, 'viewport-fit=cover'), 'Interfaccia leggera responsive presente');
+check(!preg_match('/https?:\/\/(cdn|unpkg|jsdelivr)/i', $index . $application), 'Nessun asset CDN');
+check(contains($application, 'Come aggiornare') && contains($application, 'bootstrap_update'), 'Aggiornamento bootstrap in area Sistema');
+
+check(strlen($index) < 60000 && !contains($index, 'function platform_page'), 'Bootstrap index.php non contiene tutta l’applicazione');
+check(contains($index, 'api.github.com/repos/') && contains($index, 'jb_install_package'), 'Bootstrap scarica pacchetto da GitHub Releases');
+check(contains($index, 'Checksum SHA-256 non corrispondente') && contains($index, 'jisshi-release.json'), 'Bootstrap verifica SHA-256 e manifest');
+check(contains($index, 'backup-before-update') && contains($index, 'jb_rollback'), 'Bootstrap staging/backup/rollback presenti');
+check(is_file($root . '/public/assets/vendor/bootstrap/css/bootstrap.min.css') && is_file($root . '/public/assets/vendor/bootstrap/js/bootstrap.bundle.min.js'), 'Bootstrap 5 locale nel pacchetto');
+check(is_file($root . '/public/assets/vendor/bootstrap-icons/bootstrap-icons.svg') && is_file($root . '/public/assets/css/jisshi.css'), 'Bootstrap Icons e design system Jisshi separati');
+check(contains($application, 'public/assets/vendor/bootstrap/css/bootstrap.min.css'), 'Layout usa asset Bootstrap locali');
+
+// --- Database di test ---
+$db = [
+    'host' => getenv('JISSHI_TEST_DB_HOST') ?: null,
+    'port' => (int)(getenv('JISSHI_TEST_DB_PORT') ?: 3306),
+    'name' => getenv('JISSHI_TEST_DB_NAME') ?: 'jisshi_test',
+    'user' => getenv('JISSHI_TEST_DB_USER') ?: 'jisshi',
+    'pass' => getenv('JISSHI_TEST_DB_PASS') ?: '',
+];
+$prefix = 'jtest_' . bin2hex(random_bytes(3)) . '_';
+
+if (!$db['host']) {
+    $mariadbd = trim((string)shell_exec('command -v mariadbd || command -v mysqld'));
+    $installDb = trim((string)shell_exec('command -v mariadb-install-db || command -v mysql_install_db'));
+    $mysql = trim((string)shell_exec('command -v mariadb || command -v mysql'));
+    if (!$mariadbd || !$installDb || !$mysql) {
+        echo "[SKIP] MariaDB/MySQL locale non disponibile: eseguiti solo test statici.\n";
+        echo $failures ? "FALLITI: " . count($failures) . "/$checks\n" : "Tutti i test statici superati ($checks controlli).\n";
+        exit($failures ? 1 : 0);
+    }
+    $tmp = sys_get_temp_dir() . '/jisshi-test-' . bin2hex(random_bytes(6));
+    $tempDirs[] = $tmp;
+    mkdir($tmp . '/data', 0770, true);
+    mkdir($tmp . '/run', 0770, true);
+    [$code, $out] = run_cmd([$installDb, '--datadir=' . $tmp . '/data', '--auth-root-authentication-method=normal', '--skip-test-db']);
+    check($code === 0, 'Inizializzazione MariaDB temporanea');
+    if ($code !== 0) { echo $out . "\n"; exit(1); }
+    $db['host'] = '127.0.0.1';
+    $db['port'] = free_port();
+    $db['name'] = 'jisshi_test';
+    $db['user'] = 'jisshi';
+    $db['pass'] = 'JisshiTest2026!';
+    $socket = $tmp . '/run/mysql.sock';
+    start_process([$mariadbd, '--user=' . (getenv('USER') ?: 'root'), '--datadir=' . $tmp . '/data', '--socket=' . $socket, '--pid-file=' . $tmp . '/run/mysql.pid',
+        '--bind-address=127.0.0.1', '--port=' . $db['port'], '--skip-name-resolve'], $tmp . '/mariadb.log');
+    check(wait_tcp($db['port']), 'MariaDB temporanea raggiungibile');
+    $sql = "CREATE DATABASE {$db['name']} CHARACTER SET utf8mb4; CREATE USER '{$db['user']}'@'127.0.0.1' IDENTIFIED BY '{$db['pass']}'; CREATE USER '{$db['user']}'@'localhost' IDENTIFIED BY '{$db['pass']}'; GRANT ALL ON {$db['name']}.* TO '{$db['user']}'@'127.0.0.1'; GRANT ALL ON {$db['name']}.* TO '{$db['user']}'@'localhost'; FLUSH PRIVILEGES;";
+    [$code, $out] = run_cmd([$mysql, '--socket=' . $socket, '-uroot', '-e', $sql]);
+    check($code === 0, 'Creazione database/utente di test');
+    if ($code !== 0) { echo $out . "\n"; exit(1); }
+} else {
+    $tmp = sys_get_temp_dir() . '/jisshi-test-' . bin2hex(random_bytes(6));
+    $tempDirs[] = $tmp;
+    mkdir($tmp, 0770, true);
+}
+
+// --- Pacchetto release + mock GitHub + solo bootstrap index.php ---
+$packageDir = $tmp . '/release';
+mkdir($packageDir, 0770, true);
+[$buildCode, $buildOut] = run_cmd(['php', $root . '/tools/build-release.php', '0.2.0', $packageDir]);
+check($buildCode === 0 && is_file($packageDir . '/jisshi-0.2.0.zip') && is_file($packageDir . '/jisshi-0.2.0.zip.sha256'), 'Builder pacchetto ZIP + SHA-256');
+$packageSha = hash_file('sha256', $packageDir . '/jisshi-0.2.0.zip');
+$mockPort = free_port();
+$mockRouter = $tmp . '/mock-github.php';
+file_put_contents($mockRouter, '<?php $path=parse_url($_SERVER["REQUEST_URI"],PHP_URL_PATH); $dir=' . var_export($packageDir, true) . ';'
+    . ' if($path==="/latest"){header("Content-Type: application/json"); echo json_encode(["tag_name"=>"v0.2.0","assets"=>[['
+    . '"name"=>"jisshi-0.2.0.zip","browser_download_url"=>"http://127.0.0.1:' . $mockPort . '/jisshi-0.2.0.zip"],['
+    . '"name"=>"jisshi-0.2.0.zip.sha256","browser_download_url"=>"http://127.0.0.1:' . $mockPort . '/jisshi-0.2.0.zip.sha256"]]]); exit;}'
+    . ' $file=$dir.$path; if(is_file($file)){header("Content-Type: application/octet-stream"); readfile($file); exit;} http_response_code(404);');
+start_process(['php', '-S', '127.0.0.1:' . $mockPort, $mockRouter], $tmp . '/mock-github.log');
+check(wait_tcp($mockPort), 'Mock GitHub Releases raggiungibile');
+$mockApi = 'http://127.0.0.1:' . $mockPort . '/latest';
+
+$app = $tmp . '/app';
+mkdir($app, 0770, true);
+mkdir($tmp . '/sessions', 0770, true);
+copy($root . '/index.php', $app . '/index.php');
+check(!is_file($app . '/app/application.php') && !is_dir($app . '/public'), 'Hosting iniziale contiene solo bootstrap index.php');
+$webPort = free_port();
+start_process(['sh', '-c', 'JISSHI_BOOTSTRAP_TEST_MODE=1 JISSHI_BOOTSTRAP_API_URL=' . escapeshellarg($mockApi)
+    . ' exec php -d session.save_path=' . escapeshellarg($tmp . '/sessions') . ' -S 127.0.0.1:' . $webPort . ' -t ' . escapeshellarg($app)], $tmp . '/php.log');
+check(wait_tcp($webPort), 'Server PHP di test raggiungibile');
+$base = 'http://127.0.0.1:' . $webPort . '/index.php';
+$jar = fn(string $name): string => $tmp . '/' . $name . '.cookies';
+
+$bootstrapPage = http('GET', $base, $jar('installer'));
+check($bootstrapPage['status'] === 200 && contains($bootstrapPage['body'], 'Scarica e installa da GitHub'), 'Bootstrap installer raggiungibile');
+$bootstrapHeaders = $bootstrapPage['headers'];
+$badShaUpload = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($bootstrapPage['body']),'action'=>'bootstrap_upload_install','sha256'=>str_repeat('0',64)], [], ['package'=>$packageDir . '/jisshi-0.2.0.zip']);
+check(contains($badShaUpload['body'], 'Checksum SHA-256 non corrispondente') && !is_file($app . '/app/application.php'), 'Checksum errato rifiutato prima estrazione');
+$traversalZip = $tmp . '/traversal.zip';
+$zip = new ZipArchive(); $zip->open($traversalZip, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+$zip->addFromString('../evil.php', '<?php echo 1;'); $zip->close();
+$bootstrapPage = http('GET', $base, $jar('installer'));
+$traversalUpload = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($bootstrapPage['body']),'action'=>'bootstrap_upload_install','sha256'=>hash_file('sha256',$traversalZip)], [], ['package'=>$traversalZip]);
+check(contains($traversalUpload['body'], 'percorso non consentito') && !is_file($tmp . '/evil.php'), 'Path traversal nel ZIP rifiutato');
+$bootstrapPage = http('GET', $base, $jar('installer'));
+$packageInstalled = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($bootstrapPage['body']),'action'=>'bootstrap_install']);
+check(contains($packageInstalled['body'], 'Pacchetto Jisshi 0.2.0 installato'), 'Bootstrap scarica pacchetto da mock GitHub');
+check(is_file($app . '/app/application.php') && is_file($app . '/public/assets/vendor/bootstrap/css/bootstrap.min.css'), 'Pacchetto estratto con app e asset separati');
+check(is_file($app . '/jisshi-storage/installed-release.json'), 'Manifest installato registrato in storage');
+
+$installer = http('GET', $base, $jar('installer'));
+check($installer['status'] === 200 && contains($installer['body'], 'Crea la tua piattaforma'), 'Installatore applicativo raggiungibile');
+check(contains($installer['headers'], 'Content-Security-Policy:'), 'Header CSP in risposta');
+check(contains($installer['headers'], 'X-Frame-Options: DENY'), 'Header anti-clickjacking');
+check(contains($installer['headers'], 'X-Content-Type-Options: nosniff'), 'Header nosniff');
+check(preg_match('/Set-Cookie:.*HttpOnly/i', $bootstrapHeaders) === 1, 'Cookie HttpOnly');
+check(preg_match('/Set-Cookie:.*SameSite=Lax/i', $bootstrapHeaders) === 1, 'Cookie SameSite=Lax');
+
+$installFields = [
+    'action' => 'install', 'db_host' => $db['host'], 'db_port' => (string)$db['port'], 'db_name' => $db['name'],
+    'db_user' => $db['user'], 'db_pass' => $db['pass'], 'db_prefix' => $prefix,
+    'cron_mode' => 'none',
+    'superadmin_name' => 'Superadmin Test', 'superadmin_email' => 'superadmin@test.local', 'superadmin_password' => 'Superadmin2026!',
+];
+$noCsrf = http('POST', $base, $jar('installer'), $installFields);
+check($noCsrf['status'] === 419, 'Installazione senza CSRF rifiutata');
+
+$weak = $installFields;
+$weak['_csrf'] = csrf($installer['body']);
+$weak['superadmin_password'] = 'debole';
+$weakResult = http('POST', $base, $jar('installer'), $weak);
+check(contains($weakResult['body'], 'almeno 12 caratteri'), 'Password debole rifiutata');
+
+$installer = http('GET', $base, $jar('installer'));
+$installFields['_csrf'] = csrf($installer['body']);
+$installed = http('POST', $base, $jar('installer'), $installFields);
+check($installed['status'] === 302 && contains($installed['headers'], 'page=platform'), 'Installazione piattaforma vuota completata');
+check(is_file($app . '/jisshi-config.php'), 'Configurazione creata');
+check(is_file($app . '/jisshi-storage/.htaccess'), 'Storage protetto creato');
+$config = require $app . '/jisshi-config.php';
+check(strlen((string)$config['cron_token']) >= 32, 'Token cron lungo generato');
+
+$afterInstall = http('GET', $base, $jar('anon'));
+check(contains($afterInstall['body'], 'Bentornato') && !contains($afterInstall['body'], 'Configuriamo Jisshi'), 'Installatore bloccato dopo installazione');
+check(!contains($afterInstall['body'], 'Account demo'), 'Demo assente dopo installazione');
+
+$wrong = login($base, $jar('wrong'), 'admin@jisshi.local', 'password-sbagliata');
+check(contains($wrong['body'], 'Email o password non corrette.'), 'Login errato con messaggio generico');
+
+// Piattaforma vuota e superadmin.
+$pdo = new PDO("mysql:host={$db['host']};port={$db['port']};dbname={$db['name']};charset=utf8mb4", $db['user'], $db['pass'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$q = fn(string $sql, array $params = []) => (function () use ($pdo, $sql, $params) { $st = $pdo->prepare($sql); $st->execute($params); return $st->fetch(PDO::FETCH_ASSOC); })();
+check((int)$q("SELECT COUNT(*) c FROM `{$prefix}tenants`")['c'] === 0, 'Installazione crea 0 scuole');
+check((int)$q("SELECT COUNT(*) c FROM `{$prefix}identities`")['c'] === 1, 'Installazione crea 1 identità');
+check((int)$q("SELECT COUNT(*) c FROM `{$prefix}platform_roles` WHERE role='superadmin'")['c'] === 1, 'Installazione crea 1 superadmin');
+$platform = http('GET', $base . '?page=platform', $jar('installer'));
+check(contains($platform['body'], 'Piattaforma vuota') && contains($platform['body'], 'Installa scuola demo'), 'Superadmin vede piattaforma vuota');
+$createSchool = http('POST', $base . '?page=platform', $jar('installer'), [
+    '_csrf' => csrf($platform['body']), 'action' => 'create_school', 'name' => 'Scuola Reale Test', 'code' => 'TEST000001',
+    'type' => 'statale', 'levels' => 'Primaria, Secondaria I grado', 'campuses' => 'Sede centrale',
+    'admin_name' => 'Admin Scuola', 'admin_email' => 'admin-scuola@test.local', 'admin_password' => 'AdminScuola2026!',
+]);
+$platformAfterSchool = http('GET', $base . '?page=platform', $jar('installer'));
+check(contains($platformAfterSchool['body'], 'Scuola creata') && contains($platformAfterSchool['body'], 'Scuola Reale Test'), 'Superadmin crea scuola reale e admin scolastico');
+check((int)$q("SELECT COUNT(*) c FROM `{$prefix}tenants` WHERE is_demo=0")['c'] === 1, 'Scuola reale registrata come non demo');
+$schoolAdminLogin = login($base, $jar('schooladmin'), 'admin-scuola@test.local', 'AdminScuola2026!');
+check($schoolAdminLogin['status'] === 302 && contains($schoolAdminLogin['headers'], 'page=dashboard'), 'Login amministratore scuola');
+$schoolAdminPlatform = http('GET', $base . '?page=platform', $jar('schooladmin'));
+check($schoolAdminPlatform['status'] === 403 && contains($schoolAdminPlatform['body'], 'Area riservata al superadmin'), 'Admin scuola non vede area piattaforma');
+$schoolAdminDashboard = http('GET', $base . '?page=dashboard', $jar('schooladmin'));
+$forbiddenCreate = http('POST', $base . '?page=platform', $jar('schooladmin'), [
+    '_csrf' => csrf($schoolAdminDashboard['body']), 'action' => 'create_school', 'name' => 'Scuola Vietata', 'code' => 'VIETATA001',
+    'type' => 'privata', 'levels' => '', 'campuses' => '', 'admin_name' => 'X', 'admin_email' => 'x@test.local', 'admin_password' => 'PasswordTest2026!',
+]);
+check($forbiddenCreate['status'] === 403, 'Admin scuola non crea scuole');
+$realTenant = $q("SELECT id FROM `{$prefix}tenants` WHERE code='TEST000001'");
+$platform = http('GET', $base . '?page=platform', $jar('installer'));
+http('POST', $base . '?page=platform', $jar('installer'), [
+    '_csrf' => csrf($platform['body']), 'action' => 'update_school', 'tenant_id' => (string)$realTenant['id'],
+    'name' => 'Scuola Reale Test', 'type' => 'statale', 'levels' => 'Primaria, Secondaria I grado', 'campuses' => 'Sede centrale', 'status_action' => 'suspend',
+]);
+$suspended = http('GET', $base . '?page=dashboard', $jar('schooladmin'));
+check(contains($suspended['body'], 'Scuola non attiva'), 'Scuola sospesa blocca contesto tenant');
+$platform = http('GET', $base . '?page=platform', $jar('installer'));
+http('POST', $base . '?page=platform', $jar('installer'), [
+    '_csrf' => csrf($platform['body']), 'action' => 'update_school', 'tenant_id' => (string)$realTenant['id'],
+    'name' => 'Scuola Reale Test', 'type' => 'statale', 'levels' => 'Primaria, Secondaria I grado', 'campuses' => 'Sede centrale', 'status_action' => 'activate',
+]);
+$reactivated = http('GET', $base . '?page=dashboard', $jar('schooladmin'));
+check(contains($reactivated['body'], 'Scuola Reale Test'), 'Superadmin riattiva scuola');
+// Demo solo su azione esplicita e idempotente.
+check((int)$q("SELECT COUNT(*) c FROM `{$prefix}tenants` WHERE is_demo=1")['c'] === 0, 'Demo assente prima dell’azione esplicita');
+$platform = http('GET', $base . '?page=platform', $jar('installer'));
+http('POST', $base . '?page=platform', $jar('installer'), ['_csrf' => csrf($platform['body']), 'action' => 'install_demo']);
+$platformAfterDemo = http('GET', $base . '?page=platform', $jar('installer'));
+check(contains($platformAfterDemo['body'], 'Scuola demo installata') && (int)$q("SELECT COUNT(*) c FROM `{$prefix}tenants` WHERE is_demo=1")['c'] === 2, 'Demo presente dopo azione superadmin');
+http('POST', $base . '?page=platform', $jar('installer'), ['_csrf' => csrf($platformAfterDemo['body']), 'action' => 'install_demo']);
+check((int)$q("SELECT COUNT(*) c FROM `{$prefix}tenants` WHERE is_demo=1")['c'] === 2, 'Installazione demo idempotente');
+$loginWithDemo = http('GET', $base, $jar('anon2'));
+check(contains($loginWithDemo['body'], 'Account demo'), 'Account demo visibili solo dopo installazione demo');
+
+// Genitore: isolamento figli e tenant.
+$parentLogin = login($base, $jar('parent'), 'genitore@jisshi.local', 'JisshiDemo2026!');
+check($parentLogin['status'] === 302, 'Login genitore');
+$people = http('GET', $base . '?page=people', $jar('parent'));
+check(contains($people['body'], 'Giulia Rossi'), 'Genitore vede la figlia collegata');
+check(!contains($people['body'], 'Luca Bianchi') && !contains($people['body'], 'Sofia Verdi'), 'Genitore non vede altri studenti');
+check(!contains($people['body'], 'segreteria@jisshi.local'), 'Genitore non vede email del personale');
+$adminAsParent = http('GET', $base . '?page=admin', $jar('parent'));
+check(!contains($adminAsParent['body'], 'Audit scuola') && !contains($adminAsParent['body'], 'X-Jisshi-Cron'), 'Genitore non vede audit/token cron');
+preg_match_all('/<option value="([0-9]+)"[^>]*>([^<]+)<\/option>/', $people['body'], $options, PREG_SET_ORDER);
+$lumenMembership = null;
+foreach ($options as $option) if (contains($option[2], 'Lumen')) $lumenMembership = $option[1];
+check($lumenMembership !== null, 'Membership seconda scuola presente');
+$switch = http('POST', $base, $jar('parent'), ['_csrf' => csrf($people['body']), 'action' => 'switch_context', 'membership_id' => (string)$lumenMembership]);
+check($switch['status'] === 302, 'Cambio scuola/ruolo');
+$peopleLumen = http('GET', $base . '?page=people', $jar('parent'));
+check(contains($peopleLumen['body'], 'Teo Rossi') && !contains($peopleLumen['body'], 'Giulia Rossi'), 'Isolamento tenant dopo cambio contesto');
+
+// Docente: niente voti a classi non assegnate.
+$teacherLogin = login($base, $jar('teacher'), 'docente@jisshi.local', 'JisshiDemo2026!');
+check($teacherLogin['status'] === 302, 'Login docente');
+$sofia = $q("SELECT id FROM `{$prefix}students` WHERE first_name='Sofia'");
+$math = $q("SELECT s.id FROM `{$prefix}subjects` s JOIN `{$prefix}tenants` t ON t.id=s.tenant_id WHERE s.name='Scienze' AND t.code='RMIC000001'");
+$gradesPage = http('GET', $base . '?page=grades', $jar('teacher'));
+$badGrade = http('POST', $base . '?page=grades', $jar('teacher'), [
+    '_csrf' => csrf($gradesPage['body']), 'action' => 'create_grade', 'student_id' => (string)$sofia['id'],
+    'subject_id' => (string)$math['id'], 'grade_date' => date('Y-m-d'), 'value' => '9', 'description' => 'Test', 'published' => '1',
+]);
+$gradesAfter = http('GET', $base . '?page=grades', $jar('teacher'));
+check(contains($gradesAfter['body'], 'Non sei assegnato'), 'Docente non valuta classi non assegnate');
+
+// Segreteria: niente backup/token/admin.
+$secretaryLogin = login($base, $jar('secretary'), 'segreteria@jisshi.local', 'JisshiDemo2026!');
+check($secretaryLogin['status'] === 302, 'Login segreteria');
+$secretaryAdmin = http('GET', $base . '?page=admin', $jar('secretary'));
+check(!contains($secretaryAdmin['body'], 'X-Jisshi-Cron') && !contains($secretaryAdmin['body'], 'Scarica backup JSON'), 'Segreteria non vede token/backup');
+$secretaryBackup = http('POST', $base . '?route=backup', $jar('secretary'), ['_csrf' => csrf($secretaryAdmin['body'])]);
+check($secretaryBackup['status'] === 403, 'Segreteria non scarica backup completo');
+$peopleSecretary = http('GET', $base . '?page=people', $jar('secretary'));
+$escalation = http('POST', $base . '?page=people', $jar('secretary'), [
+    '_csrf' => csrf($peopleSecretary['body']), 'action' => 'create_user', 'name' => 'Escalation', 'email' => 'escalation@test.local',
+    'password' => 'Escalation2026!', 'role' => 'admin',
+]);
+check($escalation['status'] === 403, 'Segreteria non crea amministratori');
+
+// Admin: CSRF, XSS, backup/export/import/restore, tenant.
+$adminLogin = login($base, $jar('admin'), 'admin@jisshi.local', 'JisshiDemo2026!');
+check($adminLogin['status'] === 302, 'Login amministratore');
+$classes = http('GET', $base . '?page=classes', $jar('admin'));
+$csrfFail = http('POST', $base . '?page=classes', $jar('admin'), ['action' => 'create_class', 'name' => 'Senza CSRF', 'level' => 'Test']);
+check($csrfFail['status'] === 419, 'Azione sensibile senza CSRF rifiutata');
+$xss = http('POST', $base . '?page=classes', $jar('admin'), [
+    '_csrf' => csrf($classes['body']), 'action' => 'create_class', 'name' => '<script>alert(1)</script>', 'level' => 'Test',
+]);
+$classesAfter = http('GET', $base . '?page=classes', $jar('admin'));
+check(!contains($classesAfter['body'], '<script>alert(1)</script>') && contains($classesAfter['body'], '&lt;script&gt;'), 'Output XSS escapato');
+
+$lumenClass = $q("SELECT c.id FROM `{$prefix}classes` c JOIN `{$prefix}tenants` t ON t.id=c.tenant_id WHERE t.code='RM1A000002' LIMIT 1");
+$peopleAdmin = http('GET', $base . '?page=people', $jar('admin'));
+http('POST', $base . '?page=people', $jar('admin'), [
+    '_csrf' => csrf($peopleAdmin['body']), 'action' => 'create_student', 'first_name' => 'Cross', 'last_name' => 'Tenant', 'class_id' => (string)$lumenClass['id'],
+]);
+$peopleAfterCross = http('GET', $base . '?page=people', $jar('admin'));
+check(contains($peopleAfterCross['body'], 'Classe non trovata in questa scuola'), 'Creazione studente cross-tenant rifiutata');
+
+$adminPage = http('GET', $base . '?page=admin', $jar('admin'));
+check(!contains($adminPage['body'], 'X-Jisshi-Cron') && !contains($adminPage['body'], 'Scarica backup completo'), 'Admin scuola non vede token/backup completo');
+$schoolAdminBackup = http('POST', $base . '?route=backup', $jar('admin'), ['_csrf' => csrf($adminPage['body'])]);
+check($schoolAdminBackup['status'] === 403, 'Admin scuola non scarica backup completo');
+$platform = http('GET', $base . '?page=platform', $jar('installer'));
+check(contains($platform['body'], 'X-Jisshi-Cron') && contains($platform['body'], 'Come aggiornare'), 'Superadmin vede cron e guida aggiornamento');
+$backupGet = http('GET', $base . '?route=backup', $jar('installer'));
+check($backupGet['status'] === 405, 'Backup via GET rifiutato');
+$backup = http('POST', $base . '?route=backup', $jar('installer'), ['_csrf' => csrf($platform['body'])]);
+$backupData = json_decode($backup['body'], true);
+check($backup['status'] === 200 && ($backupData['app'] ?? '') === 'jisshi' && count($backupData['tables']['tenants'] ?? []) >= 2, 'Backup JSON superadmin valido');
+$backupFile = $tmp . '/backup.json';
+file_put_contents($backupFile, $backup['body']);
+
+$csvFile = $tmp . '/students.csv';
+file_put_contents($csvFile, "nome;cognome;classe\n=Formula;Test;2ª B\nImportato;Studente;2ª B\n");
+$adminPage = http('GET', $base . '?page=admin', $jar('admin'));
+$import = http('POST', $base . '?page=admin', $jar('admin'), ['_csrf' => csrf($adminPage['body']), 'action' => 'import_students'], [], ['csv' => $csvFile]);
+$adminAfterImport = http('GET', $base . '?page=admin', $jar('admin'));
+check(contains($adminAfterImport['body'], 'Importati 2 studenti'), 'Import CSV studenti');
+$export = http('POST', $base . '?route=export_students', $jar('admin'), ['_csrf' => csrf($adminAfterImport['body'])]);
+check($export['status'] === 200 && contains($export['body'], "'=Formula"), 'Export CSV neutralizza formule');
+
+$evil = $backupData;
+$evil['tables']['students'][0]['id`; DROP TABLE students; --'] = 1;
+$evilFile = $tmp . '/evil-backup.json';
+file_put_contents($evilFile, json_encode($evil));
+$platform = http('GET', $base . '?page=platform', $jar('installer'));
+http('POST', $base . '?page=platform', $jar('installer'), ['_csrf' => csrf($platform['body']), 'action' => 'restore_backup', 'confirm' => '1'], [], ['backup' => $evilFile]);
+$adminAfterEvil = http('GET', $base . '?page=platform', $jar('installer'));
+$peopleAfterEvil = http('GET', $base . '?page=people', $jar('admin'));
+check(contains($adminAfterEvil['body'], 'Backup non valido') && contains($peopleAfterEvil['body'], 'Giulia Rossi'), 'Restore con colonna malevola rifiutato senza perdita dati');
+
+$platform = http('GET', $base . '?page=platform', $jar('installer'));
+http('POST', $base . '?page=platform', $jar('installer'), ['_csrf' => csrf($platform['body']), 'action' => 'restore_backup', 'confirm' => '1'], [], ['backup' => $backupFile]);
+$adminAfterRestore = http('GET', $base . '?page=platform', $jar('installer'));
+check(contains($adminAfterRestore['body'], 'Backup completo ripristinato'), 'Restore backup valido');
+// Rimozione demo: solo superadmin, conferma forte, scuola reale preservata.
+$platform = http('GET', $base . '?page=platform', $jar('installer'));
+http('POST', $base . '?page=platform', $jar('installer'), ['_csrf' => csrf($platform['body']), 'action' => 'remove_demo', 'confirm' => 'sbagliato']);
+check((int)$q("SELECT COUNT(*) c FROM `{$prefix}tenants` WHERE is_demo=1")['c'] === 2, 'Rimozione demo senza conferma forte rifiutata');
+$platform = http('GET', $base . '?page=platform', $jar('installer'));
+http('POST', $base . '?page=platform', $jar('installer'), ['_csrf' => csrf($platform['body']), 'action' => 'remove_demo', 'confirm' => 'ELIMINA DEMO']);
+check((int)$q("SELECT COUNT(*) c FROM `{$prefix}tenants` WHERE is_demo=1")['c'] === 0, 'Superadmin rimuove demo');
+check((int)$q("SELECT COUNT(*) c FROM `{$prefix}tenants` WHERE code='TEST000001' AND is_demo=0")['c'] === 1, 'Rimozione demo preserva scuola reale');
+
+// Cron: solo POST + header token.
+$cronGet = http('GET', $base . '?route=maintenance', null, [], ['X-Jisshi-Cron: ' . $config['cron_token']]);
+check($cronGet['status'] === 405, 'Manutenzione cron via GET rifiutata');
+$cronWrong = http('POST', $base . '?route=maintenance', null, [], ['X-Jisshi-Cron: sbagliato']);
+check($cronWrong['status'] === 403, 'Token cron errato rifiutato');
+$cronOk = http('POST', $base . '?route=maintenance', null, [], ['X-Jisshi-Cron: ' . $config['cron_token']]);
+check($cronOk['status'] === 200 && contains($cronOk['body'], '"ok":true'), 'Token cron corretto avvia manutenzione');
+
+
+// Aggiornamento bootstrap superadmin: preserva config/storage/db, rollback/resume.
+file_put_contents($app . '/jisshi-storage/sentinel.txt', 'preservami');
+$configBefore = file_get_contents($app . '/jisshi-config.php');
+$asset = http('GET', 'http://127.0.0.1:' . $webPort . '/public/assets/css/jisshi.css');
+check($asset['status'] === 200 && contains($asset['body'], 'Bootstrap 5'), 'Asset UI locali serviti separatamente');
+$platform = http('GET', $base . '?page=platform', $jar('installer'));
+$update = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($platform['body']),'action'=>'bootstrap_upload_update','sha256'=>$packageSha], [], ['package'=>$packageDir . '/jisshi-0.2.0.zip']);
+check(contains($update['body'], 'Pacchetto Jisshi 0.2.0 installato'), 'Superadmin aggiorna con ZIP manuale verificato');
+check(file_get_contents($app . '/jisshi-config.php') === $configBefore && file_get_contents($app . '/jisshi-storage/sentinel.txt') === 'preservami', 'Aggiornamento preserva config e storage');
+check((int)$q("SELECT COUNT(*) c FROM `{$prefix}tenants` WHERE code='TEST000001'")['c'] === 1, 'Aggiornamento preserva database/scuole');
+$schoolAdminDashboard = http('GET', $base . '?page=dashboard', $jar('schooladmin'));
+$forbiddenUpdate = http('POST', $base, $jar('schooladmin'), ['_csrf'=>csrf($schoolAdminDashboard['body']),'action'=>'bootstrap_update']);
+check($forbiddenUpdate['status'] === 403 && contains($forbiddenUpdate['body'], 'riservata al superadmin'), 'Non-superadmin non aggiorna pacchetto');
+$platform = http('GET', $base . '?page=platform', $jar('installer'));
+$rollback = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($platform['body']),'action'=>'bootstrap_rollback']);
+check(contains($rollback['body'], 'installato') && is_file($app . '/app/application.php') && file_get_contents($app . '/jisshi-storage/sentinel.txt') === 'preservami', 'Rollback file superadmin preserva storage');
+$platform = http('GET', $base . '?page=platform', $jar('installer'));
+$resume = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($platform['body']),'action'=>'bootstrap_resume']);
+check(contains($resume['body'], 'Pacchetto Jisshi 0.2.0 installato'), 'Aggiornamento riprendibile da staging');
+
+// Migrazione schema 0.1.0 -> pacchetto senza perdita dati.
+$oldPrefix = 'old_' . bin2hex(random_bytes(3)) . '_';
+$pdo->exec("CREATE TABLE `{$oldPrefix}settings` (k VARCHAR(120) PRIMARY KEY, v TEXT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+$pdo->exec("CREATE TABLE `{$oldPrefix}identities` (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, email VARCHAR(190) NOT NULL UNIQUE, password_hash VARCHAR(255) NOT NULL, name VARCHAR(190) NOT NULL, created_at DATETIME NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+$pdo->exec("CREATE TABLE `{$oldPrefix}tenants` (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, name VARCHAR(190) NOT NULL, code VARCHAR(30) NOT NULL UNIQUE, type VARCHAR(40) NOT NULL DEFAULT 'statale', created_at DATETIME NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+$pdo->exec("CREATE TABLE `{$oldPrefix}memberships` (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, identity_id BIGINT UNSIGNED NOT NULL, tenant_id BIGINT UNSIGNED NOT NULL, role VARCHAR(40) NOT NULL, label VARCHAR(190) NULL, UNIQUE KEY uq_membership (identity_id, tenant_id, role)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+$pdo->exec("CREATE TABLE `{$oldPrefix}audit` (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NULL, identity_id BIGINT UNSIGNED NULL, action VARCHAR(120) NOT NULL, details TEXT NULL, created_at DATETIME NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+$oldHash = password_hash('VecchioAdmin2026!', PASSWORD_DEFAULT);
+$pdo->prepare("INSERT INTO `{$oldPrefix}identities` (email,password_hash,name,created_at) VALUES (?,?,?,NOW())")->execute(['vecchio-admin@test.local',$oldHash,'Vecchio Admin']);
+$oldIdentityId = (int)$pdo->lastInsertId();
+$pdo->prepare("INSERT INTO `{$oldPrefix}tenants` (name,code,type,created_at) VALUES (?,?,?,NOW())")->execute(['Scuola Esistente','OLD0000001','paritaria']);
+$oldTenantId = (int)$pdo->lastInsertId();
+$pdo->prepare("INSERT INTO `{$oldPrefix}memberships` (identity_id,tenant_id,role,label) VALUES (?,?,?,?)")->execute([$oldIdentityId,$oldTenantId,'admin','Amministratore']);
+$pdo->prepare("INSERT INTO `{$oldPrefix}audit` (tenant_id,identity_id,action,details,created_at) VALUES (?,?,?,?,NOW())")->execute([$oldTenantId,$oldIdentityId,'installed','Jisshi 0.1.0']);
+$pdo->prepare("INSERT INTO `{$oldPrefix}settings` (k,v) VALUES (?,?)")->execute(['demo_enabled','0']);
+$oldApp = $tmp . '/old-app';
+mkdir($oldApp, 0770, true);
+copy($root . '/index.php', $oldApp . '/index.php');
+$oldConfig = [
+    'db_host'=>$db['host'],'db_port'=>$db['port'],'db_name'=>$db['name'],'db_user'=>$db['user'],'db_pass'=>$db['pass'],
+    'db_prefix'=>$oldPrefix,'app_key'=>bin2hex(random_bytes(16)),'cron_token'=>bin2hex(random_bytes(16)),
+    'cron_mode'=>'none','installed_at'=>date('Y-m-d H:i:s'),'version'=>'0.1.0',
+];
+file_put_contents($oldApp . '/jisshi-config.php', "<?php\nreturn " . var_export($oldConfig, true) . ";\n");
+$oldPort = free_port();
+start_process(['sh', '-c', 'JISSHI_BOOTSTRAP_TEST_MODE=1 JISSHI_BOOTSTRAP_API_URL=' . escapeshellarg($mockApi)
+    . ' exec php -d session.save_path=' . escapeshellarg($tmp . '/sessions') . ' -S 127.0.0.1:' . $oldPort . ' -t ' . escapeshellarg($oldApp)], $tmp . '/php-old.log');
+check(wait_tcp($oldPort), 'Server migrazione raggiungibile');
+$oldBase = 'http://127.0.0.1:' . $oldPort . '/index.php';
+$legacyPage = http('GET', $oldBase, $jar('oldadmin'));
+check(contains($legacyPage['body'], 'Accedi come amministratore installatore'), 'Bootstrap legacy chiede login installatore');
+$legacyLogin = http('POST', $oldBase, $jar('oldadmin'), ['_csrf'=>csrf($legacyPage['body']),'action'=>'bootstrap_legacy_login','email'=>'vecchio-admin@test.local','password'=>'VecchioAdmin2026!']);
+check($legacyLogin['status'] === 302, 'Login legacy bootstrap riuscito');
+$legacyBootstrap = http('GET', $oldBase . '?bootstrap=1', $jar('oldadmin'));
+$legacyInstall = http('POST', $oldBase, $jar('oldadmin'), ['_csrf'=>csrf($legacyBootstrap['body']),'action'=>'bootstrap_install']);
+check(contains($legacyInstall['body'], 'Pacchetto Jisshi 0.2.0 installato') && is_file($oldApp . '/app/application.php'), 'Bootstrap installa pacchetto su legacy monofile');
+$oldLogin = login($oldBase, $jar('oldadmin'), 'vecchio-admin@test.local', 'VecchioAdmin2026!');
+check($oldLogin['status'] === 302 && contains($oldLogin['headers'], 'page=platform'), 'Migrazione promuove admin 0.1.0 a superadmin');
+$oldPlatform = http('GET', $oldBase . '?page=platform', $jar('oldadmin'));
+check(contains($oldPlatform['body'], 'Scuola Esistente'), 'Migrazione preserva scuola esistente');
+check((int)$q("SELECT COUNT(*) c FROM `{$oldPrefix}platform_roles` WHERE role='superadmin'")['c'] === 1, 'Migrazione crea un solo superadmin');
+$oldPlatformAgain = http('GET', $oldBase . '?page=platform', $jar('oldadmin'));
+check((int)$q("SELECT COUNT(*) c FROM `{$oldPrefix}platform_roles` WHERE role='superadmin'")['c'] === 1, 'Migrazione idempotente');
+
+
+// Rate limiting su identificativo inesistente.
+for ($i = 0; $i < 8; $i++) login($base, $jar('ratelimit'), 'nessuno@test.local', 'sbagliata');
+$limited = login($base, $jar('ratelimit'), 'nessuno@test.local', 'sbagliata');
+check($limited['status'] === 429, 'Rate limiting login dopo tentativi ripetuti');
+
+echo "\n";
+if ($failures) {
+    echo 'FALLITI ' . count($failures) . "/$checks: " . implode('; ', $failures) . "\n";
+    exit(1);
+}
+echo "Tutti i test superati ($checks controlli).\n";
