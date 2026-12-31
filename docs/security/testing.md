@@ -119,3 +119,7 @@ Esito locale aggiornato a ogni release con conteggio riportato nella pull reques
 ## Diagnostica e limiti esterni
 
 Il superadmin può scaricare una diagnostica hosting JSON senza segreti o dati personali: versione, PHP, HTTPS, estensioni, storage, cron, librerie locali e limiti. Penetration test indipendente, prove su hosting reali, scuola pilota, accreditamenti e certificazioni richiedono evidenze esterne e non sono dichiarati dalla diagnostica.
+
+- contesto superadmin scuola/ruolo con accesso a tutte le funzioni della sola scuola selezionata, banner, audit e test cross-tenant;
+- impersonificazione con motivo, durata, banner, uscita/scadenza, audit, divieto altri superadmin e blocco password/MFA/passkey/azioni sensibili;
+- gestione utenti globale/scuola con filtri, dettaglio, inviti, stato, reset sicuro, sessioni, azioni massive, import/export e duplicati.

@@ -16,7 +16,7 @@ I permessi sono assegnati per tenant, plesso, classe, materia, periodo e funzion
 | Genitore/tutore | figli collegati e funzioni autorizzate dalla scuola |
 | Delegato | solo azioni e periodo esplicitamente delegati |
 | Amministratore gruppo | dati aggregati o tenant espressamente autorizzati |
-| Supporto Jisshi | nessun accesso ordinario ai dati didattici |
+| Supporto Jisshi | accesso solo tramite contesto superadmin esplicito o impersonificazione auditata |
 
 ## Regole
 
@@ -34,10 +34,14 @@ L'installer crea una piattaforma vuota: schema, impostazioni, manutenzione/cron 
 
 | Ruolo | Ambito | Può | Non può |
 |---|---|---|---|
-| Superadmin piattaforma | Globale | Creare/modificare/sospendere/riattivare/archiviare scuole; installare/rimuovere demo; backup completo/restore; token cron; manutenzione globale; audit piattaforma | Entrare automaticamente nei dati didattici/sensibili delle scuole o leggere ordinariamente voti, note e documenti |
+| Superadmin piattaforma | Globale e scuola selezionata | Gestire scuole, utenti, demo, backup/restore, sistema e audit; accedere a tutte le aree/funzioni di una scuola attiva selezionando esplicitamente scuola e ruolo; impersonare utenti non superadmin con motivo, durata limitata e audit | Accedere a dati fuori dalla scuola selezionata, impersonare altri superadmin, modificare password/MFA/passkey durante impersonificazione |
 | Amministratore scuola | Solo proprio tenant | Gestire utenti/ruoli, classi, studenti, import/export e audit della propria scuola | Vedere l'area piattaforma, creare/modificare/sospendere scuole, installare demo, scaricare backup completo o usare token cron |
 | Segreteria/docente/famiglia/studente | Solo membership e contesto assegnati | Operare secondo ruolo nella scuola selezionata | Gestire tenant o vedere l'area piattaforma |
 
-Il superadmin può avere anche membership scolastiche separate, se assegnate esplicitamente. Contesto piattaforma e contesto scuola restano distinti nel selettore: il ruolo piattaforma non concede membership scolastiche automatiche.
+Il superadmin può avere anche membership scolastiche separate, se assegnate esplicitamente. Il selettore distingue piattaforma, gestione piattaforma di una scuola, contesto superadmin scuola/ruolo e membership personali. Il contesto superadmin non crea membership permanenti, mostra banner persistente, resta vincolato alla scuola selezionata e registra selezione e azioni in audit. Azioni sensibili richiedono conferma esplicita quando applicabile.
+
+L'impersonificazione richiede utente, scuola, ruolo, motivo, durata massima di 60 minuti, conferma e password superadmin. Mostra banner persistente “Stai impersonando”, scade automaticamente, può essere terminata immediatamente e registra inizio, fine e azioni. Altri superadmin non sono impersonabili. Durante l'impersonificazione sono bloccati area piattaforma, cambio contesto, password, MFA, passkey, codici di recupero, sessioni, token API, webhook, importazioni, azioni massive e altre azioni sensibili o distruttive.
+
+La gestione utenti è disponibile globalmente per il superadmin e per la singola scuola per amministrazione/segreteria o contesto superadmin. Include ricerca, filtri, paginazione, dettaglio identità/membership/ruoli/plessi/classi/relazioni, inviti, attivazione/sospensione, reset sicuro monouso con revoca sessioni, stato MFA/passkey/sessioni, azioni massive confermate, import CSV con anteprima, export controllato con formule neutralizzate, qualità duplicati e audit.
 
 La demo è creata solo dall'azione esplicita del superadmin **Installa scuola demo**, è marcata come demo, è idempotente e può essere rimossa solo dal superadmin con conferma forte (`ELIMINA DEMO`), senza toccare le scuole reali.

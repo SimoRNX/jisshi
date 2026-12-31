@@ -146,6 +146,7 @@ function schema_sql(array $config): array {
         "CREATE TABLE IF NOT EXISTS {$t('identity_mfa')} (identity_id BIGINT UNSIGNED PRIMARY KEY, secret_encrypted TEXT NOT NULL, enabled TINYINT(1) NOT NULL DEFAULT 0, last_counter BIGINT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('api_tokens')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, name VARCHAR(120) NOT NULL, token_hash CHAR(64) NOT NULL UNIQUE, scopes VARCHAR(255) NOT NULL DEFAULT 'read', status VARCHAR(30) NOT NULL DEFAULT 'active', last_used_at DATETIME NULL, created_by BIGINT UNSIGNED NULL, created_at DATETIME NOT NULL, KEY idx_api_tenant (tenant_id,status)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('identity_sessions')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, identity_id BIGINT UNSIGNED NOT NULL, session_hash CHAR(64) NOT NULL UNIQUE, device_label VARCHAR(80) NOT NULL, ip_hash CHAR(64) NOT NULL, user_agent_hash CHAR(64) NOT NULL, created_at DATETIME NOT NULL, last_seen_at DATETIME NOT NULL, revoked_at DATETIME NULL, KEY idx_identity_session (identity_id,revoked_at,last_seen_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS {$t('identity_reset_tokens')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, identity_id BIGINT UNSIGNED NOT NULL, token_hash CHAR(64) NOT NULL UNIQUE, created_by BIGINT UNSIGNED NULL, expires_at DATETIME NOT NULL, used_at DATETIME NULL, created_at DATETIME NOT NULL, KEY idx_reset_identity (identity_id,used_at,expires_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('identity_recovery_codes')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, identity_id BIGINT UNSIGNED NOT NULL, code_hash CHAR(64) NOT NULL, created_at DATETIME NOT NULL, used_at DATETIME NULL, UNIQUE KEY uq_recovery_code (identity_id,code_hash), KEY idx_recovery_identity (identity_id,used_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('webauthn_credentials')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, identity_id BIGINT UNSIGNED NOT NULL, credential_id VARCHAR(512) NOT NULL UNIQUE, user_handle VARCHAR(128) NOT NULL, public_key_pem TEXT NOT NULL, algorithm INT NOT NULL, sign_count BIGINT UNSIGNED NOT NULL DEFAULT 0, device_label VARCHAR(120) NOT NULL DEFAULT 'Passkey', created_at DATETIME NOT NULL, last_used_at DATETIME NULL, revoked_at DATETIME NULL, KEY idx_webauthn_identity (identity_id,revoked_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('push_subscriptions')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, identity_id BIGINT UNSIGNED NOT NULL, endpoint_hash CHAR(64) NOT NULL UNIQUE, endpoint TEXT NOT NULL, p256dh VARCHAR(255) NOT NULL, auth VARCHAR(255) NOT NULL, device_label VARCHAR(120) NOT NULL DEFAULT 'Dispositivo', created_at DATETIME NOT NULL, last_seen_at DATETIME NOT NULL, revoked_at DATETIME NULL, KEY idx_push_identity (identity_id,revoked_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
@@ -383,6 +384,7 @@ function backfill_registry(PDO $pdo,array $config): void {
 }
 function migrate_schema(PDO $pdo, array $config): void {
     if((int)(setting($pdo,$config,'schema_version')??'0')>=4){
+        $pdo->exec("CREATE TABLE IF NOT EXISTS ".table($config,'identity_reset_tokens')." (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, identity_id BIGINT UNSIGNED NOT NULL, token_hash CHAR(64) NOT NULL UNIQUE, created_by BIGINT UNSIGNED NULL, expires_at DATETIME NOT NULL, used_at DATETIME NULL, created_at DATETIME NOT NULL, KEY idx_reset_identity (identity_id,used_at,expires_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         ensure_superadmin($pdo,$config);
         return;
     }
@@ -682,6 +684,9 @@ function layout(string $title, string $body, ?array $user = null, ?array $member
             ? [
                 'platform' => ['Panoramica', 'house', '?page=platform'],
                 'platform-schools' => ['Scuole', 'building', '?page=platform&view=schools'],
+                'platform-users' => ['Utenti', 'people', '?page=platform&view=users'],
+                'platform-references' => ['Riferimenti', 'journal-text', '?page=platform&view=references'],
+                'platform-integrations' => ['Integrazioni', 'shield-check', '?page=platform&view=integrations'],
                 'platform-demo' => ['Demo', 'people', '?page=platform&view=demo'],
                 'platform-system' => ['Sistema', 'gear', '?page=platform&view=system'],
             ]
@@ -706,11 +711,11 @@ function layout(string $title, string $body, ?array $user = null, ?array $member
                 'student' => ['classes', 'people', 'admin'],
                 'teacher' => ['admin'],
             ];
-            foreach ($hiddenByRole[$role] ?? [] as $hiddenKey) unset($links[$hiddenKey]);
+            if(empty($context['superadmin_context'])) foreach ($hiddenByRole[$role] ?? [] as $hiddenKey) unset($links[$hiddenKey]);
         }
         $navLinks = '';
         foreach ($links as $key => [$label, $icon, $href]) {
-            $active = ($platform && $key === 'platform') || (!$platform && $page === $key);
+            $platformView=(string)($_GET['view']??'overview'); $active = ($platform && (($key==='platform'&&$platformView==='overview') || $key==='platform-'.$platformView)) || (!$platform && $page === $key);
             $navLinks .= '<a'.($active ? ' class="active" aria-current="page"' : '').' href="'.h($href).'">'.icon($icon).'<span>'.h($label).'</span></a>';
         }
         $options = '';
@@ -722,7 +727,8 @@ function layout(string $title, string $body, ?array $user = null, ?array $member
                 $disabled = ($t['status'] ?? 'active') !== 'active';
                 $selected = $platform && (int)($_SESSION['platform_tenant_id'] ?? 0) === (int)$t['id'] ? ' selected' : '';
                 $label = $t['name'].' · '.((int)($t['is_demo'] ?? 0) ? 'Demo' : 'Scuola').' · '.tenant_status_label((string)$t['status']);
-                $opt = '<option value="tenant:'.(int)$t['id'].'"'.$selected.($disabled ? ' disabled' : '').'>'.h($label).'</option>';
+                $opt = '<option value="tenant:'.(int)$t['id'].'"'.$selected.($disabled ? ' disabled' : '').'>'.h($label).' · Gestione piattaforma</option>';
+                foreach(['admin','secretary','teacher','parent','student'] as $ctxRole){$ctxSelected=!$platform&&!empty($context['superadmin_context'])&&(int)$context['tenant_id']===(int)$t['id']&&($context['role']??'')===$ctxRole?' selected':'';$opt.='<option value="superadmin:'.(int)$t['id'].':'.$ctxRole.'"'.$ctxSelected.($disabled?' disabled':'').'>'.h($t['name'].' · '.role_label($ctxRole).' · Superadmin').'</option>';}
                 if ((int)($t['is_demo'] ?? 0)) $demo .= $opt; else $real .= $opt;
             }
             if ($real !== '') $options .= '<optgroup label="Scuole">'.$real.'</optgroup>';
@@ -736,10 +742,13 @@ function layout(string $title, string $body, ?array $user = null, ?array $member
         }
         if ($membershipOptions !== '') $options .= $superadmin ? '<optgroup label="I miei ruoli nelle scuole">'.$membershipOptions.'</optgroup>' : $membershipOptions;
         $platformTenant=null; foreach($platformTenants as $t) if((int)$t['id']===(int)($_SESSION['platform_tenant_id']??0)) $platformTenant=$t; $contextName = $platform ? ($platformTenant['name'] ?? 'Piattaforma Jisshi') : ($context['tenant_name'] ?? 'Scuola');
-        $contextRole = $platform ? ($platformTenant ? 'Superadmin · gestione piattaforma' : 'Gestione scuole e sistema') : role_label($context['role'] ?? '') . (!empty($context['campus_name']) ? ' · ' . $context['campus_name'] : ' · Tutta la scuola') . (!empty($context['academic_year_label']) ? ' · ' . $context['academic_year_label'] : '');
+        $contextRole = $platform ? ($platformTenant ? 'Superadmin · gestione piattaforma' : 'Gestione scuole e sistema') : (!empty($context['superadmin_context']) ? 'Superadmin · '.role_label($context['role'] ?? '') : role_label($context['role'] ?? '')) . (!empty($context['campus_name']) ? ' · ' . $context['campus_name'] : ' · Tutta la scuola') . (!empty($context['academic_year_label']) ? ' · ' . $context['academic_year_label'] : '');
         $contextInitial = mb_strtoupper(mb_substr(trim((string)$contextName), 0, 1) ?: 'J');
         $sectionLabel = $platform ? 'Piattaforma' : 'Scuola';
         $logout = '<form method="post">'.csrf_field().'<input type="hidden" name="action" value="logout"><button class="btn ghost" type="submit">'.icon('box-arrow-right').'<span>Esci</span></button></form>';
+        $contextBanner='';
+        if(!empty($_SESSION['impersonation']) && is_array($_SESSION['impersonation'])){$imp=$_SESSION['impersonation'];$contextBanner='<div class="context-banner impersonation-banner" role="alert"><div><strong>Stai impersonando '.h($imp['target_name']??$user['name']).'</strong><span>'.h(($context['tenant_name']??'').' · '.role_label((string)($imp['role']??'')).' · scade alle '.date('H:i',(int)($imp['expires_at']??time())).' · Motivo: '.($imp['reason']??'')).'</span></div><form method="post">'.csrf_field().'<input type="hidden" name="action" value="stop_impersonation"><button class="btn primary" type="submit">Termina impersonificazione</button></form></div>';}
+        elseif(!empty($context['superadmin_context'])){$contextBanner='<div class="context-banner" role="status"><div><strong>Contesto superadmin</strong><span>'.h(($context['tenant_name']??'').' · '.role_label((string)($context['role']??'')).' · Tutta la scuola'.(!empty($context['academic_year_label'])?' · '.$context['academic_year_label']:'').' · azioni auditate').'</span></div><form method="post">'.csrf_field().'<input type="hidden" name="action" value="switch_context"><input type="hidden" name="context" value="platform"><button class="btn secondary" type="submit">Torna alla piattaforma</button></form></div>';}
         $shell = '<div class="app-shell">'
             . '<aside class="sidebar"><a class="brand" href="'.($platform ? '?page=platform' : '?page=dashboard').'"><span class="mark" aria-hidden="true">J</span><span>Jisshi</span></a>'
             . '<div class="sidebar-section">'.h($sectionLabel).'</div>'
@@ -750,7 +759,7 @@ function layout(string $title, string $body, ?array $user = null, ?array $member
             . '<div class="context-summary"><span class="context-avatar" aria-hidden="true">'.h($contextInitial).'</span><div><strong>'.h($contextName).'</strong><span>'.h($contextRole).'</span></div></div>'
             . '<form method="post" class="context-form">'.csrf_field().'<input type="hidden" name="action" value="switch_context"><label class="sr-only" for="context-select">Scuola e ruolo</label><select id="context-select" name="context" data-autosubmit aria-label="Scuola e ruolo">'.$options.'</select></form>'
             . '<div class="mobile-logout">'.$logout.'</div></header>'
-            . '<main class="content" id="contenuto" tabindex="-1">'.$body.'</main></div>'
+            . '<main class="content" id="contenuto" tabindex="-1">'.$contextBanner.$body.'</main></div>'
             . '<nav class="mobile-nav" aria-label="Navigazione mobile">'.$navLinks.'</nav></div>';
     }
     echo '<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
@@ -822,7 +831,7 @@ function installer_page(string $error = ''): void {
         . '<label>Prefisso tabelle<input name="db_prefix" value="jisshi_" pattern="[A-Za-z0-9_]+" required autocomplete="off"></label>'
         . '<label class="full">Manutenzione<select name="cron_mode"><option value="none">Senza cron — automatica</option><option value="cronjob">cron-job.org ogni 5 minuti</option><option value="hosting">Cron dell’hosting</option></select><span class="field-help">La piattaforma resta utilizzabile anche senza cron configurato sul server.</span></label>'
         . '</div></div>'
-        . '<div class="form-section"><h2>Superadmin</h2><p>Questo account gestisce scuole, demo, backup e aggiornamenti. Non accede automaticamente ai dati didattici.</p><div class="form">'
+        . '<div class="form-section"><h2>Superadmin</h2><p>Questo account gestisce scuole, utenti, demo, backup e aggiornamenti. L’accesso alle funzioni di una scuola richiede selezione esplicita di scuola e ruolo ed è auditato.</p><div class="form">'
         . '<label>Nome superadmin<input name="superadmin_name" required autocomplete="name"></label>'
         . '<label>Email superadmin<input name="superadmin_email" type="email" required autocomplete="email"></label>'
         . '<label class="full">Password superadmin<input name="superadmin_password" type="password" minlength="12" required autocomplete="new-password"><span class="field-help">Almeno 12 caratteri, con maiuscola, minuscola, numero e simbolo.</span></label>'
@@ -904,9 +913,9 @@ function current_user(PDO $pdo, array $config): ?array {
         if(!$sess||!empty($sess['revoked_at'])){unset($_SESSION['identity_id'],$_SESSION['session_record_id']);return null;}
         if(strtotime((string)$sess['last_seen_at'])<time()-300)execute_sql($pdo,'UPDATE '.table($config,'identity_sessions').' SET last_seen_at=? WHERE id=?',[now(),(int)$_SESSION['session_record_id']]);
     }
-    $stmt = $pdo->prepare('SELECT id,email,name FROM ' . table($config, 'identities') . ' WHERE id=?');
+    $stmt = $pdo->prepare('SELECT id,email,name,status FROM ' . table($config, 'identities') . ' WHERE id=?');
     $stmt->execute([(int)$_SESSION['identity_id']]);
-    return $stmt->fetch() ?: null;
+    $row=$stmt->fetch() ?: null; if($row && ($row['status']??'active')!=='active'){unset($_SESSION['identity_id'],$_SESSION['session_record_id'],$_SESSION['impersonation'],$_SESSION['superadmin_context']);return null;} return $row;
 }
 
 function memberships(PDO $pdo, array $config, int $identityId): array {
@@ -925,18 +934,52 @@ function current_context(array $memberships): ?array {
 }
 function platform_tenants(PDO $pdo, array $config): array { return fetch_all($pdo,'SELECT id,name,code,type,status,is_demo FROM '.table($config,'tenants').' ORDER BY is_demo ASC,name ASC'); }
 function switch_context_value(PDO $pdo, array $config, array $user, bool $superadmin): bool {
+    if(!empty($_SESSION['impersonation'])) return false;
     $value=(string)($_POST['context'] ?? $_POST['membership_id'] ?? '');
-    if ($value==='platform' || $value==='0') { if(!$superadmin) return false; $_SESSION['context_mode']='platform'; unset($_SESSION['membership_id'],$_SESSION['platform_tenant_id']); return true; }
+    if ($value==='platform' || $value==='0') { if(!$superadmin) return false; $_SESSION['context_mode']='platform'; unset($_SESSION['membership_id'],$_SESSION['platform_tenant_id'],$_SESSION['superadmin_context']); audit($pdo,$config,null,(int)$user['id'],'superadmin_context_selected','platform'); return true; }
+    if (str_starts_with($value,'superadmin:')) {
+        if(!$superadmin) return false; $parts=explode(':',$value); $tenantId=(int)($parts[1]??0); $role=(string)($parts[2]??'admin');
+        if(!in_array($role,['admin','secretary','teacher','parent','student'],true)) return false;
+        $tenant=fetch_one($pdo,'SELECT id,status FROM '.table($config,'tenants').' WHERE id=?',[$tenantId]);
+        if(!$tenant || $tenant['status']!=='active') return false;
+        $_SESSION['context_mode']='superadmin_tenant'; $_SESSION['superadmin_context']=['tenant_id'=>$tenantId,'role'=>$role,'started_at'=>time()]; $_SESSION['platform_tenant_id']=$tenantId; unset($_SESSION['membership_id']);
+        audit($pdo,$config,$tenantId,(int)$user['id'],'superadmin_context_selected','role='.$role); return true;
+    }
     if (str_starts_with($value,'tenant:')) {
         if(!$superadmin) return false; $tenantId=(int)substr($value,7);
         $tenant=fetch_one($pdo,'SELECT id,status FROM '.table($config,'tenants').' WHERE id=?',[$tenantId]);
         if(!$tenant || $tenant['status']!=='active') return false;
-        $_SESSION['context_mode']='platform'; $_SESSION['platform_tenant_id']=$tenantId; unset($_SESSION['membership_id']);
+        $_SESSION['context_mode']='platform'; $_SESSION['platform_tenant_id']=$tenantId; unset($_SESSION['membership_id'],$_SESSION['superadmin_context']);
         audit($pdo,$config,$tenantId,(int)$user['id'],'superadmin_context_selected','platform_tenant'); return true;
     }
     $id=str_starts_with($value,'membership:') ? (int)substr($value,11) : (int)$value;
-    foreach(memberships($pdo,$config,(int)$user['id']) as $m) if((int)$m['id']===$id && ($m['tenant_status']??'active')==='active' && ($m['status']??'active')==='active'){$_SESSION['membership_id']=$id;$_SESSION['context_mode']='tenant';unset($_SESSION['platform_tenant_id']);return true;}
+    foreach(memberships($pdo,$config,(int)$user['id']) as $m) if((int)$m['id']===$id && ($m['tenant_status']??'active')==='active' && ($m['status']??'active')==='active'){$_SESSION['membership_id']=$id;$_SESSION['context_mode']='tenant';unset($_SESSION['platform_tenant_id'],$_SESSION['superadmin_context']);return true;}
     return false;
+}
+function superadmin_tenant_context(PDO $pdo,array $config,array $user,bool $superadmin): ?array {
+    if(!$superadmin || empty($_SESSION['superadmin_context']) || !is_array($_SESSION['superadmin_context'])) return null;
+    $tenantId=(int)($_SESSION['superadmin_context']['tenant_id']??0); $role=(string)($_SESSION['superadmin_context']['role']??'admin');
+    if(!in_array($role,['admin','secretary','teacher','parent','student'],true)) return null;
+    $t=fetch_one($pdo,'SELECT * FROM '.table($config,'tenants').' WHERE id=? AND status=\'active\'',[$tenantId]); if(!$t) return null;
+    $year=fetch_one($pdo,'SELECT label FROM '.table($config,'academic_years').' WHERE tenant_id=? ORDER BY starts_on DESC LIMIT 1',[$tenantId]);
+    return ['id'=>0,'identity_id'=>(int)$user['id'],'tenant_id'=>$tenantId,'tenant_name'=>$t['name'],'tenant_code'=>$t['code'],'tenant_type'=>$t['type'],'tenant_status'=>$t['status'],'tenant_is_demo'=>$t['is_demo'],'campus_id'=>0,'campus_name'=>null,'role'=>$role,'status'=>'active','valid_from'=>null,'valid_to'=>null,'academic_year_label'=>$year['label']??null,'superadmin_context'=>true];
+}
+function impersonation_state(): ?array { return !empty($_SESSION['impersonation']) && is_array($_SESSION['impersonation']) ? $_SESSION['impersonation'] : null; }
+function impersonation_expired(): bool { $imp=impersonation_state(); return $imp && (int)($imp['expires_at']??0)<=time(); }
+function end_impersonation(PDO $pdo,array $config,string $reason='manual'): ?array {
+    $imp=impersonation_state(); if(!$imp) return null;
+    audit($pdo,$config,(int)$imp['tenant_id'],(int)$imp['actor_id'],'impersonation_ended','target='.(int)$imp['target_id'].' role='.$imp['role'].' reason='.$reason);
+    unset($_SESSION['impersonation']); $_SESSION['context_mode']='platform'; unset($_SESSION['membership_id'],$_SESSION['superadmin_context']); $_SESSION['platform_tenant_id']=(int)$imp['tenant_id'];
+    if(session_status()===PHP_SESSION_ACTIVE){session_regenerate_id(true);rotate_csrf();}
+    return $imp;
+}
+function impersonation_blocked_action(string $action): bool {
+    return in_array($action,['setup_mfa','enable_mfa','disable_mfa','generate_recovery_codes','revoke_session','revoke_other_sessions','revoke_passkey','create_api_token','revoke_api_token','create_webhook','revoke_webhook','bulk_students','bulk_users','bulk_memberships','import_commit','import_users_commit','remove_demo','restore_backup','confirm_platform_backup','confirm_platform_tenant_restore','confirm_tenant_backup','delete_school','archive_school','update_membership_status','user_identity_status','user_reset_link','user_revoke_sessions','user_disable_mfa','user_revoke_passkey','start_impersonation','switch_context','create_user','resend_invite','revoke_invite','promote_students','close_academic_year'],true);
+}
+function audit_context_action(PDO $pdo,array $config,array $user,?array $context,string $action): void {
+    $imp=impersonation_state();
+    if($imp) audit($pdo,$config,(int)$imp['tenant_id'],(int)$imp['actor_id'],'impersonation_action','target='.(int)$imp['target_id'].' role='.$imp['role'].' action='.$action);
+    elseif($context && !empty($context['superadmin_context'])) audit($pdo,$config,(int)$context['tenant_id'],(int)$user['id'],'superadmin_context_action','role='.$context['role'].' action='.$action);
 }
 function tenant_status_label(string $status): string {
     return ['active'=>'Attiva','suspended'=>'Sospesa','archived'=>'Archiviata'][$status] ?? $status;
@@ -1156,7 +1199,7 @@ function opportunistic_maintenance(PDO $pdo, array $config): void {
     }
 }
 
-function can_manage(array $context): bool { return in_array($context['role'], ['admin','secretary'], true); }
+function can_manage(array $context): bool { return !empty($context['superadmin_context']) || in_array($context['role'], ['admin','secretary'], true); }
 function is_teacher(array $context): bool { return $context['role'] === 'teacher'; }
 function is_parent(array $context): bool { return $context['role'] === 'parent'; }
 function is_student(array $context): bool { return $context['role'] === 'student'; }
@@ -1247,7 +1290,7 @@ function registry_counts(PDO $pdo,array $config,int $tenantId): array {
     ];
 }
 function can_manage_campus(array $context,int $campusId): bool {
-    if($context['role']==='admin') return true;
+    if(!empty($context['superadmin_context'])||$context['role']==='admin') return true;
     $scope=(int)($context['campus_id']??0);
     return $scope===0 || $campusId===0 || $scope===$campusId;
 }
@@ -2320,7 +2363,7 @@ function classes_page(PDO $pdo, array $config, array $context): string {
 function people_page(PDO $pdo, array $config, array $user, array $context): string {
     $tenant=(int)$context['tenant_id'];
     $view=(string)($_GET['view']??'students');
-    if(!in_array($view,['students','guardians','staff','access'],true))$view='students';
+    if(!in_array($view,['students','guardians','staff','access','users'],true))$view='students';
     $body=page_header($context,'Anagrafiche','Persone, relazioni, accessi e qualità dei dati').invite_flash_html();
     if(can_manage($context)){
         $counts=registry_counts($pdo,$config,$tenant);
@@ -2329,7 +2372,8 @@ function people_page(PDO $pdo, array $config, array $user, array $context): stri
             .'<a class="quality-card" href="?page=people&view=students&quality=without_guardian"><strong>'.$counts['students_without_guardian'].'</strong><span>Studenti senza tutore</span></a>'
             .'<a class="quality-card" href="?page=people&view=access"><strong>'.$counts['pending_invites'].'</strong><span>Inviti in attesa</span></a>'
             .'<a class="quality-card" href="?page=admin&view=quality"><strong>'.$counts['possible_duplicates'].'</strong><span>Possibili duplicati</span></a></div>';
-        $body.=tabs_html('people',$view,['students'=>'Studenti','guardians'=>'Famiglie e tutori','staff'=>'Docenti e personale','access'=>'Accessi e inviti']);
+        $body.=tabs_html('people',$view,['students'=>'Studenti','guardians'=>'Famiglie e tutori','staff'=>'Docenti e personale','users'=>'Utenti','access'=>'Accessi e inviti']);
+        if($view==='users') return $body.users_management_html($pdo,$config,$user,$context);
     }
     $classes=fetch_all($pdo,'SELECT c.*,cp.name campus_name,y.label year_label FROM '.table($config,'classes').' c LEFT JOIN '.table($config,'campuses').' cp ON cp.id=c.campus_id AND cp.tenant_id=c.tenant_id LEFT JOIN '.table($config,'academic_years').' y ON y.id=c.academic_year_id AND y.tenant_id=c.tenant_id WHERE c.tenant_id=? ORDER BY c.status,y.starts_on DESC,c.name',[$tenant]);
     foreach($classes as &$c)$c['label']=$c['name'].' · '.($c['year_label']?:'').' · '.($c['campus_name']?:'');
@@ -2442,7 +2486,7 @@ function people_page(PDO $pdo, array $config, array $user, array $context): stri
         $body.='<section class="section"><h2>Docenti e personale</h2>'.filter_toolbar('people','Cerca nome o email',['view'=>'staff']).'<label>Ruolo<select name="role"><option value="">Tutti</option><option value="admin"'.($role==='admin'?' selected':'').'>Amministratore</option><option value="secretary"'.($role==='secretary'?' selected':'').'>Segreteria</option><option value="teacher"'.($role==='teacher'?' selected':'').'>Docente</option></select></label><button class="btn secondary">Filtra</button></form><div class="table-wrap"><table><thead><tr><th scope="col">Persona</th><th scope="col">Ruolo</th><th scope="col">Ambito</th><th scope="col">Validità</th><th scope="col">Stato</th><th scope="col">Azioni</th></tr></thead><tbody>';
         foreach($rows as $r){
             $body.='<tr><td><strong>'.h($r['name']).'</strong><br><span class="muted">'.h($r['email']).'</span></td><td><span class="pill">'.h(role_label($r['role'])).'</span></td><td>'.h($r['campus_name']?:'Tutta la scuola').'</td><td>'.h(trim(($r['valid_from']??'').' – '.($r['valid_to']??''))?:'—').'</td><td>'.status_badge($r['status']).'</td><td>';
-            if(can_manage($context))$body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="update_membership_status"><input type="hidden" name="membership_id" value="'.(int)$r['id'].'"><label>Stato<select name="status"><option value="active"'.($r['status']==='active'?' selected':'').'>Attivo</option><option value="suspended"'.($r['status']==='suspended'?' selected':'').'>Sospeso</option><option value="archived"'.($r['status']==='archived'?' selected':'').'>Archiviato</option></select></label><button class="btn secondary">Salva</button></form>';
+            if(can_manage($context))$body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="update_membership_status"><input type="hidden" name="confirm_sensitive" value="1"><input type="hidden" name="membership_id" value="'.(int)$r['id'].'"><label>Stato<select name="status"><option value="active"'.($r['status']==='active'?' selected':'').'>Attivo</option><option value="suspended"'.($r['status']==='suspended'?' selected':'').'>Sospeso</option><option value="archived"'.($r['status']==='archived'?' selected':'').'>Archiviato</option></select></label><button class="btn secondary">Salva</button></form>';
             $body.='</td></tr>';
         }
         $body.='</tbody></table></div>'.pagination_html('people',$total,$page,$perPage,['view'=>'staff','q'=>(string)($_GET['q']??''),'role'=>$role]).'</section>';
@@ -2714,7 +2758,7 @@ function module_definitions(): array { return [
  'libri'=>['name'=>'Libri, biblioteca e comodato','types'=>['adozione','elenco_classe','prestito','comodato','restituzione','inventario'],'statuses'=>['draft','in_review','approved','published','completed','archived'],'roles'=>['admin','secretary','teacher'],'note'=>'Adozioni, elenchi, prestiti e comodato con scadenze, responsabilità e restituzioni tracciate.'],
  'report'=>['name'=>'Report e API','types'=>['report','statistica','export','api_token','webhook'],'statuses'=>['draft','active','published','archived'],'roles'=>['admin','secretary'],'note'=>'Report aggregati, export controllati e API con token hashati e scope.'],
 ];}
-function can_manage_module(array $context,string $module): bool { $def=module_definitions()[$module]??null;return $def&&in_array($context['role'],$def['roles'],true); }
+function can_manage_module(array $context,string $module): bool { $def=module_definitions()[$module]??null;return $def&&(!empty($context['superadmin_context'])||in_array($context['role'],$def['roles'],true)); }
 function module_groups(): array { return [
  'Didattica e studenti'=>['esami','inclusione','comunicazioni','didattica','pcto','libri'],
  'Servizi e famiglie'=>['servizi','pagamenti'],
@@ -2995,11 +3039,11 @@ function modules_page(PDO $pdo,array $config,array $user,array $context): string
   if(!$aggregates)$body.='<p class="muted">Nessun record gestionale da aggregare.</p>';
   else{$body.='<div class="table-wrap"><table><thead><tr><th scope="col">Area</th><th scope="col">Stato</th><th scope="col">Record</th><th scope="col">Importo</th><th scope="col">Scadenza più vicina</th></tr></thead><tbody>';foreach($aggregates as $a)$body.='<tr><td>'.h($defs[$a['module']]['name']??$a['module']).'</td><td>'.h(module_status_label((string)$a['status'])).'</td><td>'.(int)$a['records'].'</td><td>'.number_format(((int)$a['amount_cents'])/100,2,',','.').' €</td><td>'.h($a['next_due']?:'—').'</td></tr>';$body.='</tbody></table></div>';}
   $body.='<h3>API sola lettura</h3><p class="muted">Contratto OpenAPI: <code>?route=api_openapi</code> · Gestioni: <code>?route=api_v1_modules</code> · Report: <code>?route=api_v1_reports</code> · Compatibilità: <code>?route=api_modules</code>. Autenticazione Bearer, scope, scadenza e limite richieste per token.</p>'
-   .'<form method="post" class="inline-form mt-4">'.csrf_field().'<input type="hidden" name="action" value="create_api_token"><label>Nome token API<input name="name" value="Reportistica"></label><label>Scope<select name="scopes"><option value="read">Lettura gestioni</option><option value="read,reports">Lettura e report aggregati</option><option value="reports">Solo report aggregati</option></select></label><label>Scadenza giorni<input name="expires_days" type="number" min="1" max="365" value="90"></label><label>Richieste/minuto<input name="rate_limit" type="number" min="1" max="1000" value="120"></label><button class="btn secondary">Crea token API sola lettura</button></form>';
+   .'<form method="post" class="inline-form mt-4">'.csrf_field().'<input type="hidden" name="action" value="create_api_token"><label class="checkbox"><input type="checkbox" name="confirm_sensitive" value="1" required> Confermo azione sensibile</label><label>Nome token API<input name="name" value="Reportistica"></label><label>Scope<select name="scopes"><option value="read">Lettura gestioni</option><option value="read,reports">Lettura e report aggregati</option><option value="reports">Solo report aggregati</option></select></label><label>Scadenza giorni<input name="expires_days" type="number" min="1" max="365" value="90"></label><label>Richieste/minuto<input name="rate_limit" type="number" min="1" max="1000" value="120"></label><button class="btn secondary">Crea token API sola lettura</button></form>';
   $tokens=fetch_all($pdo,'SELECT * FROM '.table($config,'api_tokens').' WHERE tenant_id=? ORDER BY created_at DESC,id DESC LIMIT 50',[$tenant]);
   if($tokens){$body.='<div class="table-wrap"><table><thead><tr><th scope="col">Token</th><th scope="col">Scope</th><th scope="col">Scadenza</th><th scope="col">Ultimo uso</th><th scope="col">Stato</th><th scope="col">Azioni</th></tr></thead><tbody>';foreach($tokens as $t)$body.='<tr><td><strong>'.h($t['name']).'</strong><br><span class="muted">'.(int)($t['rate_limit_per_minute']??120).' richieste/minuto</span></td><td>'.h($t['scopes']).'</td><td>'.h($t['expires_at']?:'—').'</td><td>'.h($t['last_used_at']?:'mai').'</td><td>'.status_badge((string)$t['status']).'</td><td>'.($t['status']==='active'?'<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="revoke_api_token"><input type="hidden" name="token_id" value="'.(int)$t['id'].'"><button class="btn secondary">Revoca</button></form>':'—').'</td></tr>';$body.='</tbody></table></div>';}
   $body.='<h3>Webhook firmati</h3><p class="muted">Eventi minimi senza titoli o dettagli sensibili. Consegna HTTPS in coda con retry, firma HMAC SHA-256 in <code>X-Jisshi-Signature</code> e protezione da indirizzi interni.</p>'
-   .'<form method="post" class="inline-form mt-4">'.csrf_field().'<input type="hidden" name="action" value="create_webhook"><label>Nome webhook<input name="name" value="Integrazione"></label><label>URL HTTPS<input name="url" type="url" required placeholder="https://example.org/jisshi"></label><button class="btn secondary">Crea webhook</button></form>';
+   .'<form method="post" class="inline-form mt-4">'.csrf_field().'<input type="hidden" name="action" value="create_webhook"><label class="checkbox"><input type="checkbox" name="confirm_sensitive" value="1" required> Confermo azione sensibile</label><label>Nome webhook<input name="name" value="Integrazione"></label><label>URL HTTPS<input name="url" type="url" required placeholder="https://example.org/jisshi"></label><button class="btn secondary">Crea webhook</button></form>';
   $hooks=fetch_all($pdo,'SELECT * FROM '.table($config,'webhook_subscriptions').' WHERE tenant_id=? ORDER BY created_at DESC,id DESC LIMIT 50',[$tenant]);
   if($hooks){$body.='<div class="table-wrap"><table><thead><tr><th scope="col">Webhook</th><th scope="col">Eventi</th><th scope="col">Ultima consegna</th><th scope="col">Stato</th><th scope="col">Azioni</th></tr></thead><tbody>';foreach($hooks as $w)$body.='<tr><td><strong>'.h($w['name']).'</strong><br><span class="muted">'.h($w['url']).'</span></td><td>'.h($w['events']).'</td><td>'.h($w['last_delivered_at']?:'mai').($w['last_error']?'<br><span class="muted">'.h($w['last_error']).'</span>':'').'</td><td>'.status_badge((string)$w['status']).'</td><td>'.($w['status']==='active'?'<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="revoke_webhook"><input type="hidden" name="webhook_id" value="'.(int)$w['id'].'"><button class="btn secondary">Revoca</button></form>':'—').'</td></tr>';$body.='</tbody></table></div>';}
  }
@@ -3097,6 +3141,7 @@ function vapid_public_key(PDO $pdo,array $config): string {
 function security_page(PDO $pdo,array $config,array $user,array $context): string {
  $mfa=mfa_secret($pdo,$config,(int)$user['id']);$pending=(string)($_SESSION['mfa_pending_secret']??'');
  $body=page_header($context,'Sicurezza account','Identità, dispositivi e accessibilità · '.$context['tenant_name']);
+ if(impersonation_state())$body.='<div class="alert error" role="alert"><strong>Impersonificazione attiva.</strong> Cambio password, MFA, passkey, codici di recupero e revoca sessioni sono bloccati.</div>';
  $body.='<nav class="subnav" aria-label="Sezioni sicurezza"><a href="#mfa">MFA</a><a href="#passkey">Passkey</a><a href="#recupero">Recupero</a><a href="#sessioni">Sessioni</a><a href="#notifiche">Notifiche</a><a href="#accessibilita">Accessibilità</a></nav>';
  $body.='<section class="section" id="mfa"><h2>Autenticazione a più fattori</h2><p>Stato: <strong>'.($mfa&&$mfa['enabled']?'MFA TOTP attiva':'MFA TOTP non attiva').'</strong>. Il segreto è cifrato e il codice è richiesto al login.</p>';
  if($pending)$body.='<div class="alert info">Segreto TOTP da inserire nell’app autenticatore: <code>'.h($pending).'</code><form method="post" class="inline-form mt-3">'.csrf_field().'<input type="hidden" name="action" value="enable_mfa"><label>Password attuale<input type="password" name="current_password" required autocomplete="current-password"></label><label>Codice a 6 cifre<input name="mfa_code" required pattern="[0-9]{6}" inputmode="numeric" autocomplete="one-time-code"></label><button class="btn primary">Attiva MFA</button></form></div>';
@@ -3244,16 +3289,198 @@ function reference_browser_html(PDO $pdo,array $config): string {
     return $html;
 }
 
+function user_security_summary(PDO $pdo,array $config,int $identityId): array {
+    $mfa=fetch_one($pdo,'SELECT enabled FROM '.table($config,'identity_mfa').' WHERE identity_id=?',[$identityId]);
+    $passkeys=(int)(fetch_one($pdo,'SELECT COUNT(*) c FROM '.table($config,'webauthn_credentials').' WHERE identity_id=? AND revoked_at IS NULL',[$identityId])['c']??0);
+    $sessions=(int)(fetch_one($pdo,'SELECT COUNT(*) c FROM '.table($config,'identity_sessions').' WHERE identity_id=? AND revoked_at IS NULL',[$identityId])['c']??0);
+    return ['mfa'=>!empty($mfa['enabled']),'passkeys'=>$passkeys,'sessions'=>$sessions];
+}
+function create_reset_link(PDO $pdo,array $config,int $identityId,int $createdBy,?int $tenantId=null): string {
+    $raw=token(32);
+    execute_sql($pdo,'UPDATE '.table($config,'identity_reset_tokens').' SET used_at=? WHERE identity_id=? AND used_at IS NULL',[now(),$identityId]);
+    execute_sql($pdo,'INSERT INTO '.table($config,'identity_reset_tokens').' (identity_id,token_hash,created_by,expires_at,created_at) VALUES (?,?,?,?,?)',[$identityId,hash('sha256',$raw),$createdBy,date('Y-m-d H:i:s',time()+86400),now()]);
+    execute_sql($pdo,'UPDATE '.table($config,'identity_sessions').' SET revoked_at=? WHERE identity_id=? AND revoked_at IS NULL',[now(),$identityId]);
+    audit($pdo,$config,$tenantId,$createdBy,'user_reset_link_created','target='.$identityId);
+    $host=(string)($_SERVER['HTTP_HOST']??'localhost'); if(!preg_match('/^[A-Za-z0-9.-]+(?::[0-9]{1,5})?$/',$host))$host='localhost';
+    return (is_https()?'https':'http').'://'.$host.($_SERVER['SCRIPT_NAME']??'/index.php').'?page=reset&token='.urlencode($raw);
+}
+function reset_flash_html(): string {
+    if(empty($_SESSION['reset_link']))return ''; $link=(string)$_SESSION['reset_link']; unset($_SESSION['reset_link']);
+    return '<div class="alert info"><strong>Link di reset sicuro monouso, valido 24 ore.</strong><br><code>'.h($link).'</code><br>Le sessioni esistenti sono state revocate. Consegnalo solo alla persona interessata; non verrà mostrato di nuovo.</div>';
+}
+function user_import_preview_from_upload(bool $global): array {
+    if(empty($_FILES['csv']['tmp_name'])||!is_uploaded_file($_FILES['csv']['tmp_name']))throw new ValidationException('Seleziona un file CSV.');
+    if((int)($_FILES['csv']['size']??0)>2*1024*1024)throw new ValidationException('File CSV troppo grande: massimo 2 MB.');
+    $content=file_get_contents($_FILES['csv']['tmp_name']); if($content===false)throw new ValidationException('File CSV non leggibile.');
+    $lines=preg_split('/\r\n|\r|\n/',trim($content))?:[]; if(count($lines)<2||count($lines)>1001)throw new ValidationException('CSV deve contenere intestazione e da 1 a 1.000 righe.');
+    $delimiter=str_contains($lines[0],';')?';':','; $headers=array_map(fn($h)=>normalize_search(trim((string)$h)),str_getcsv($lines[0],$delimiter));
+    $map=[]; foreach($headers as $i=>$h)$map[$h]=$i;
+    foreach(['nome','cognome','email','ruolo'] as $required)if(!isset($map[$required]))throw new ValidationException('Intestazione CSV mancante: '.$required.'.');
+    if($global&&!isset($map['codice_scuola']))throw new ValidationException('Intestazione CSV mancante: codice_scuola.');
+    $rows=[];$seen=[];
+    foreach(array_slice($lines,1) as $idx=>$line){if(trim($line)==='')continue;$cols=str_getcsv($line,$delimiter);$get=fn($k)=>trim((string)($cols[$map[$k]??-1]??''));
+        $email=strtolower($get('email'));$role=strtolower($get('ruolo'));$role=['amministratore'=>'admin','segreteria'=>'secretary','docente'=>'teacher','genitore'=>'parent','tutore'=>'parent','studente'=>'student'][$role]??$role;
+        $errors=[]; if(!filter_var($email,FILTER_VALIDATE_EMAIL))$errors[]='email non valida'; if(!in_array($role,['admin','secretary','teacher','parent','student'],true))$errors[]='ruolo non valido';
+        $key=$email.'|'.$role.'|'.strtoupper($get('codice_scuola')); $duplicate=isset($seen[$key]); $seen[$key]=true;
+        $rows[]=['line'=>$idx+2,'first_name'=>$get('nome'),'last_name'=>$get('cognome'),'email'=>$email,'role'=>$role,'tenant_code'=>strtoupper($get('codice_scuola')),'campus_code'=>strtoupper($get('codice_plesso')),'errors'=>$errors,'duplicate'=>$duplicate];
+    }
+    return $rows;
+}
+function users_management_html(PDO $pdo,array $config,array $user,?array $context=null): string {
+    $global=$context===null; $tenant=$global?0:(int)$context['tenant_id'];
+    $q=normalize_search((string)($_GET['q']??'')); $role=(string)($_GET['role']??''); $status=(string)($_GET['status']??''); $tenantFilter=$global?(int)($_GET['tenant_id']??0):$tenant; $campusFilter=(int)($_GET['campus_id']??0); $security=(string)($_GET['security']??'');
+    [$page,$perPage,$offset]=pagination_params();
+    $where='1=1';$params=[];
+    if($tenantFilter){$where.=' AND EXISTS(SELECT 1 FROM '.table($config,'memberships').' mf WHERE mf.identity_id=i.id AND mf.tenant_id=?)';$params[]=$tenantFilter;}
+    if($role!==''){$where.=' AND EXISTS(SELECT 1 FROM '.table($config,'memberships').' mf WHERE mf.identity_id=i.id AND mf.role=?'.($tenantFilter?' AND mf.tenant_id=?':'').')';$params[]=$role;if($tenantFilter)$params[]=$tenantFilter;}
+    if($campusFilter){$where.=' AND EXISTS(SELECT 1 FROM '.table($config,'memberships').' mf WHERE mf.identity_id=i.id AND mf.campus_id=?'.($tenantFilter?' AND mf.tenant_id=?':'').')';$params[]=$campusFilter;if($tenantFilter)$params[]=$tenantFilter;}
+    if($status!==''){$where.=' AND i.status=?';$params[]=$status;}
+    if($q!==''){$where.=' AND (LOWER(i.name) LIKE ? OR LOWER(i.email) LIKE ?)';$like='%'.$q.'%';array_push($params,$like,$like);}
+    if($security==='mfa')$where.=' AND EXISTS(SELECT 1 FROM '.table($config,'identity_mfa').' mf WHERE mf.identity_id=i.id AND mf.enabled=1)';
+    if($security==='no_mfa')$where.=' AND NOT EXISTS(SELECT 1 FROM '.table($config,'identity_mfa').' mf WHERE mf.identity_id=i.id AND mf.enabled=1)';
+    if($security==='passkey')$where.=' AND EXISTS(SELECT 1 FROM '.table($config,'webauthn_credentials').' w WHERE w.identity_id=i.id AND w.revoked_at IS NULL)';
+    $total=(int)(fetch_one($pdo,'SELECT COUNT(*) c FROM '.table($config,'identities').' i WHERE '.$where,$params)['c']??0);
+    $rows=fetch_all($pdo,'SELECT i.*,(SELECT COUNT(*) FROM '.table($config,'memberships').' m WHERE m.identity_id=i.id'.($tenantFilter?' AND m.tenant_id='.(int)$tenantFilter:'').') memberships,(SELECT GROUP_CONCAT(DISTINCT m.role ORDER BY m.role SEPARATOR \', \') FROM '.table($config,'memberships').' m WHERE m.identity_id=i.id'.($tenantFilter?' AND m.tenant_id='.(int)$tenantFilter:'').') roles,(SELECT COUNT(*) FROM '.table($config,'platform_roles').' pr WHERE pr.identity_id=i.id AND pr.role=\'superadmin\') is_superadmin FROM '.table($config,'identities').' i WHERE '.$where.' ORDER BY i.name,i.email LIMIT '.$perPage.' OFFSET '.$offset,$params);
+    $tenants=platform_tenants($pdo,$config);
+    $campuses=$tenant?fetch_all($pdo,'SELECT * FROM '.table($config,'campuses').' WHERE tenant_id=? ORDER BY is_primary DESC,name',[$tenant]):[];
+    $basePage=$global?'platform':'people'; $baseView=$global?'users':'users';
+    $body=reset_flash_html().invite_flash_html();
+    $body.='<section class="section"><div class="section-heading"><div><h2>'.($global?'Utenti piattaforma':'Utenti della scuola').'</h2><p>Identità unica, membership, ruoli, plessi, sicurezza e qualità dati.</p></div><span class="pill">'.$total.' utenti</span></div>';
+    $body.=filter_toolbar($basePage,'Cerca nome o email',['view'=>$baseView]);
+    if($global)$body.='<label>Scuola<select name="tenant_id">'.select_options($tenants,'id','name',$tenantFilter?:null).'</select></label>';
+    $body.='<label>Ruolo<select name="role"><option value="">Tutti</option>';foreach(['admin','secretary','teacher','parent','student'] as $r)$body.='<option value="'.$r.'"'.($role===$r?' selected':'').'>'.h(role_label($r)).'</option>';$body.='</select></label>';
+    if(!$global)$body.='<label>Plesso<select name="campus_id">'.select_options($campuses,'id','name',$campusFilter?:null).'</select></label>';
+    $body.='<label>Stato account<select name="status"><option value="">Tutti</option><option value="active"'.($status==='active'?' selected':'').'>Attivi</option><option value="suspended"'.($status==='suspended'?' selected':'').'>Sospesi</option></select></label>'
+        .'<label>Sicurezza<select name="security"><option value="">Tutte</option><option value="mfa"'.($security==='mfa'?' selected':'').'>MFA attiva</option><option value="no_mfa"'.($security==='no_mfa'?' selected':'').'>Senza MFA</option><option value="passkey"'.($security==='passkey'?' selected':'').'>Con passkey</option></select></label>'
+        .'<label>Per pagina<select name="per_page">';foreach([25,50,100] as $n)$body.='<option value="'.$n.'"'.($perPage===$n?' selected':'').'>'.$n.'</option>';$body.='</select></label><button class="btn secondary">Filtra</button><a class="btn ghost" href="?page='.$basePage.'&view=users">Azzera</a></form>';
+    $bulkAction=$global?'bulk_users':'bulk_memberships';
+    $body.='<form method="post">'.csrf_field().'<input type="hidden" name="action" value="'.$bulkAction.'"><div class="table-wrap"><table><thead><tr><th scope="col">Seleziona</th><th scope="col">Utente</th><th scope="col">Ruoli</th><th scope="col">Membership</th><th scope="col">Sicurezza</th><th scope="col">Stato</th><th scope="col">Dettaglio</th></tr></thead><tbody>';
+    foreach($rows as $r){$sec=user_security_summary($pdo,$config,(int)$r['id']);$roles=array_filter(array_map('trim',explode(',',(string)($r['roles']??''))));
+        $body.='<tr><td><label class="sr-only" for="user-'.(int)$r['id'].'">Seleziona '.h($r['name']).'</label><input id="user-'.(int)$r['id'].'" type="checkbox" name="identity_ids[]" value="'.(int)$r['id'].'"></td><td><strong>'.h($r['name']).'</strong><br><span class="muted">'.h($r['email']).'</span>'.(!empty($r['is_superadmin'])?' <span class="badge warn">Superadmin</span>':'').'</td><td>'.h(implode(', ',array_map(fn($x)=>role_label($x),$roles))?:'—').'</td><td>'.(int)$r['memberships'].'</td><td>'.($sec['mfa']?'<span class="badge">MFA</span> ':'<span class="pill">No MFA</span> ').'<span class="pill">'.$sec['passkeys'].' passkey</span> <span class="pill">'.$sec['sessions'].' sessioni</span></td><td>'.status_badge((string)($r['status']??'active')).'</td><td><a class="btn secondary" href="?page='.$basePage.'&view=users&user_id='.(int)$r['id'].'">Apri</a></td></tr>';}
+    if(!$rows)$body.='<tr><td colspan="7">'.empty_state('Nessun utente trovato','Modifica ricerca o filtri.').'</td></tr>';
+    $body.='</tbody></table></div><div class="bulk-bar"><strong>Azioni sui selezionati</strong><label>Azione<select name="bulk_action">';
+    if($global)$body.='<option value="activate">Attiva account</option><option value="suspend">Sospendi account</option><option value="revoke_sessions">Revoca sessioni</option>';
+    else $body.='<option value="activate">Attiva ruoli in questa scuola</option><option value="suspend">Sospendi ruoli in questa scuola</option><option value="archive">Archivia ruoli in questa scuola</option><option value="revoke_sessions">Revoca sessioni</option>';
+    $body.='</select></label><label class="checkbox"><input type="checkbox" name="confirm" value="1" required> Confermo</label><button class="btn secondary">Applica</button></div></form>';
+    $body.=pagination_html($basePage,$total,$page,$perPage,['view'=>'users','q'=>(string)($_GET['q']??''),'tenant_id'=>$tenantFilter,'role'=>$role,'status'=>$status,'campus_id'=>$campusFilter,'security'=>$security]).'</section>';
+    // Invite + import/export + quality
+    $body.='<section class="section"><h2>Invita utente</h2><form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="'.($global?'platform_invite_user':'create_user').'">';
+    if($global)$body.='<label>Scuola<select name="tenant_id" required>'.select_options(array_values(array_filter($tenants,fn($t)=>$t['status']==='active')),'id','name',null,'Seleziona scuola').'</select></label>';
+    $body.='<label>Nome<input name="first_name" required></label><label>Cognome<input name="last_name" required></label><label>Email<input name="email" type="email" required></label><label>Ruolo<select name="role">';foreach(['admin','secretary','teacher','parent','student'] as $r)$body.='<option value="'.$r.'">'.h(role_label($r)).'</option>';$body.='</select></label>';
+    if(!$global)$body.='<label>Ambito plesso<select name="campus_id">'.select_options($campuses,'id','name',null,'Tutta la scuola').'</select></label><label>Dal<input name="valid_from" type="date"></label><label>Al<input name="valid_to" type="date"></label>';
+    $body.='</div><div class="actions"><span class="muted">Link monouso: la persona sceglie la propria password.</span><button class="btn primary">Crea invito</button></div></form></section>';
+    $preview=$_SESSION[$global?'user_import_preview_global':'user_import_preview_tenant']??null;
+    $body.='<section class="section"><h2>Importazione ed esportazione controllata</h2><p class="muted">CSV utenti con intestazioni <code>nome;cognome;email;ruolo'.($global?';codice_scuola':'').';codice_plesso</code>. Anteprima obbligatoria, massimo 1.000 righe e 2 MB. Export con formule neutralizzate e audit.</p>'
+        .'<form method="post" enctype="multipart/form-data">'.csrf_field().'<input type="hidden" name="action" value="import_users_preview"><label>File CSV<input type="file" name="csv" accept=".csv,text/csv" required></label><div class="actions"><span></span><button class="btn secondary">Verifica importazione</button></div></form>'
+        .'<form method="post" action="?route=export_users">'.csrf_field().($global?'<input type="hidden" name="tenant_id" value="'.$tenantFilter.'">':'').'<input type="hidden" name="role" value="'.h($role).'"><button class="btn secondary">Esporta utenti CSV</button></form>';
+    if(is_array($preview)&&($global||(int)($preview['tenant_id']??0)===$tenant)){$prows=$preview['rows']??[];$errors=array_filter($prows,fn($r)=>!empty($r['errors']));$dups=array_filter($prows,fn($r)=>!empty($r['duplicate']));
+        $body.='<h3>Anteprima importazione utenti</h3><p>'.count($prows).' righe · '.count($errors).' con errori · '.count($dups).' duplicati nel file.</p><div class="table-wrap"><table><thead><tr><th scope="col">Riga</th><th scope="col">Utente</th><th scope="col">Ruolo</th><th scope="col">Scuola</th><th scope="col">Esito</th></tr></thead><tbody>';
+        foreach(array_slice($prows,0,100) as $r)$body.='<tr><td>'.(int)$r['line'].'</td><td>'.h(trim($r['first_name'].' '.$r['last_name']).' · '.$r['email']).'</td><td>'.h(role_label($r['role'])).'</td><td>'.h($r['tenant_code']?:($context['tenant_code']??'')).'</td><td>'.($r['errors']?'<span class="badge bad">'.h(implode('; ',$r['errors'])).'</span>':(!empty($r['duplicate'])?'<span class="badge warn">Duplicato nel file</span>':'<span class="badge">Valida</span>')).'</td></tr>';
+        $body.='</tbody></table></div><form method="post"><div class="form">'.csrf_field().'<label class="checkbox full"><input type="checkbox" name="confirm" value="1" required> Confermo l’importazione delle righe valide come inviti</label></div><div class="actions"><button class="btn ghost" name="action" value="import_users_cancel">Annulla anteprima</button><button class="btn primary" name="action" value="import_users_commit">Conferma importazione</button></div></form>';}
+    $body.='</section>';
+    // Quality duplicates
+    $dupWhere=$global?'1=1':'tenant_id='.(int)$tenant;
+    $dupPeople=fetch_all($pdo,'SELECT search_name,birth_date,COUNT(*) c,COUNT(DISTINCT tenant_id) tenants FROM '.table($config,'people').' WHERE '.$dupWhere.' AND status=\'active\' GROUP BY search_name,birth_date HAVING COUNT(*)>1 ORDER BY c DESC LIMIT 30');
+    $dupIdentities=fetch_all($pdo,'SELECT LOWER(name) normalized_name,COUNT(*) c FROM '.table($config,'identities').' GROUP BY LOWER(name) HAVING COUNT(*)>1 ORDER BY c DESC LIMIT 30');
+    $noMembership=(int)(fetch_one($pdo,'SELECT COUNT(*) c FROM '.table($config,'identities').' i WHERE NOT EXISTS(SELECT 1 FROM '.table($config,'memberships').' m WHERE m.identity_id=i.id) AND NOT EXISTS(SELECT 1 FROM '.table($config,'platform_roles').' pr WHERE pr.identity_id=i.id)')['c']??0);
+    $body.='<section class="section"><h2>Qualità dati e duplicati</h2><div class="quality-grid"><div class="quality-card"><strong>'.count($dupPeople).'</strong><span>Gruppi anagrafiche simili</span></div><div class="quality-card"><strong>'.count($dupIdentities).'</strong><span>Nomi identità ripetuti</span></div><div class="quality-card"><strong>'.$noMembership.'</strong><span>Identità senza membership</span></div></div>';
+    if(!$dupPeople&&!$dupIdentities)$body.='<p class="muted">Nessun possibile duplicato rilevato con i controlli automatici.</p>';
+    foreach($dupPeople as $d)$body.='<div class="row"><div><strong>'.h($d['search_name']).'</strong><br><span class="muted">Data nascita: '.h($d['birth_date']?:'non indicata').' · '.(int)$d['tenants'].' scuole</span></div><span class="badge warn">'.(int)$d['c'].' schede</span></div>';
+    foreach($dupIdentities as $d)$body.='<div class="row"><div><strong>'.h($d['normalized_name']).'</strong><br><span class="muted">Verifica email e membership prima di eventuali unioni manuali.</span></div><span class="badge warn">'.(int)$d['c'].' identità</span></div>';
+    $body.='</section>';
+    $userId=(int)($_GET['user_id']??0);
+    if($userId)$body.=user_detail_html($pdo,$config,$user,$context,$userId);
+    return $body;
+}
+function user_detail_html(PDO $pdo,array $config,array $actor,?array $context,int $identityId): string {
+    $global=$context===null;$tenant=$global?0:(int)$context['tenant_id'];
+    $identity=fetch_one($pdo,'SELECT i.*,(SELECT COUNT(*) FROM '.table($config,'platform_roles').' pr WHERE pr.identity_id=i.id AND pr.role=\'superadmin\') is_superadmin FROM '.table($config,'identities').' i WHERE i.id=?',[$identityId]);
+    if(!$identity)return '<section class="section">'.empty_state('Utente non trovato','Controlla filtri o identificativo.').'</section>';
+    if(!$global&&!fetch_one($pdo,'SELECT id FROM '.table($config,'memberships').' WHERE tenant_id=? AND identity_id=?',[$tenant,$identityId]))return '<section class="section">'.empty_state('Utente non presente in questa scuola','Il dettaglio è limitato alla scuola selezionata.').'</section>';
+    $memberships=fetch_all($pdo,'SELECT m.*,t.name tenant_name,t.code tenant_code,t.status tenant_status,cp.name campus_name FROM '.table($config,'memberships').' m JOIN '.table($config,'tenants').' t ON t.id=m.tenant_id LEFT JOIN '.table($config,'campuses').' cp ON cp.id=m.campus_id AND cp.tenant_id=m.tenant_id WHERE m.identity_id=?'.($global?'':' AND m.tenant_id='.(int)$tenant).' ORDER BY t.name,m.role',[$identityId]);
+    $people=fetch_all($pdo,'SELECT p.*,t.name tenant_name FROM '.table($config,'people').' p JOIN '.table($config,'tenants').' t ON t.id=p.tenant_id WHERE p.identity_id=?'.($global?'':' AND p.tenant_id='.(int)$tenant).' ORDER BY t.name',[$identityId]);
+    $classes=fetch_all($pdo,'SELECT DISTINCT c.name class_name,t.name tenant_name,a.assignment_role,s.name subject_name FROM '.table($config,'assignments').' a JOIN '.table($config,'classes').' c ON c.id=a.class_id AND c.tenant_id=a.tenant_id JOIN '.table($config,'tenants').' t ON t.id=a.tenant_id LEFT JOIN '.table($config,'subjects').' s ON s.id=a.subject_id AND s.tenant_id=a.tenant_id WHERE a.identity_id=?'.($global?'':' AND a.tenant_id='.(int)$tenant).' ORDER BY t.name,c.name',[$identityId]);
+    $relations=fetch_all($pdo,'SELECT g.relation,g.status,s.first_name,s.last_name,c.name class_name,t.name tenant_name FROM '.table($config,'guardians').' g JOIN '.table($config,'students').' s ON s.id=g.student_id AND s.tenant_id=g.tenant_id JOIN '.table($config,'tenants').' t ON t.id=g.tenant_id LEFT JOIN '.table($config,'classes').' c ON c.id=s.class_id AND c.tenant_id=s.tenant_id WHERE g.identity_id=?'.($global?'':' AND g.tenant_id='.(int)$tenant).' ORDER BY t.name,s.last_name,s.first_name',[$identityId]);
+    $studentLinks=fetch_all($pdo,'SELECT s.first_name,s.last_name,c.name class_name,t.name tenant_name FROM '.table($config,'students').' s JOIN '.table($config,'tenants').' t ON t.id=s.tenant_id LEFT JOIN '.table($config,'classes').' c ON c.id=s.class_id AND c.tenant_id=s.tenant_id WHERE s.identity_id=?'.($global?'':' AND s.tenant_id='.(int)$tenant),[$identityId]);
+    $invites=fetch_all($pdo,'SELECT inv.*,t.name tenant_name FROM '.table($config,'invitations').' inv JOIN '.table($config,'tenants').' t ON t.id=inv.tenant_id WHERE (inv.identity_id=? OR inv.email=?)'.($global?'':' AND inv.tenant_id='.(int)$tenant).' ORDER BY inv.created_at DESC LIMIT 30',[$identityId,$identity['email']]);
+    $sec=user_security_summary($pdo,$config,$identityId);
+    $passkeys=fetch_all($pdo,'SELECT id,device_label,created_at,last_used_at FROM '.table($config,'webauthn_credentials').' WHERE identity_id=? AND revoked_at IS NULL ORDER BY created_at DESC',[$identityId]);
+    $sessions=fetch_all($pdo,'SELECT id,device_label,created_at,last_seen_at FROM '.table($config,'identity_sessions').' WHERE identity_id=? AND revoked_at IS NULL ORDER BY last_seen_at DESC LIMIT 30',[$identityId]);
+    $auditRows=fetch_all($pdo,'SELECT a.*,t.name tenant_name FROM '.table($config,'audit').' a LEFT JOIN '.table($config,'tenants').' t ON t.id=a.tenant_id WHERE a.identity_id=?'.($global?'':' AND a.tenant_id='.(int)$tenant).' ORDER BY a.created_at DESC LIMIT 50',[$identityId]);
+    $body='<section class="section detail-card"><div class="section-heading"><div><h2>'.h($identity['name']).'</h2><p>'.h($identity['email']).(!empty($identity['is_superadmin'])?' · Superadmin':'').'</p></div>'.status_badge((string)($identity['status']??'active')).'</div>'
+        .'<div class="quality-grid"><div class="quality-card"><strong>'.count($memberships).'</strong><span>Membership</span></div><div class="quality-card"><strong>'.($sec['mfa']?'Attiva':'No').'</strong><span>MFA</span></div><div class="quality-card"><strong>'.$sec['passkeys'].'</strong><span>Passkey</span></div><div class="quality-card"><strong>'.$sec['sessions'].'</strong><span>Sessioni attive</span></div></div>';
+    // Actions
+    $body.='<h3>Azioni account</h3><div class="action-row">';
+    if($global&&empty($identity['is_superadmin'])&&(int)$identity['id']!==(int)$actor['id']){
+        $next=($identity['status']??'active')==='active'?'suspended':'active';
+        $body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="user_identity_status"><input type="hidden" name="identity_id" value="'.$identityId.'"><input type="hidden" name="status" value="'.$next.'"><label class="checkbox"><input type="checkbox" name="confirm" value="1" required> Confermo</label><button class="btn secondary">'.($next==='active'?'Attiva account':'Sospendi account').'</button></form>';
+    }
+    $body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="user_reset_link"><input type="hidden" name="identity_id" value="'.$identityId.'"><label class="checkbox"><input type="checkbox" name="confirm" value="1" required> Confermo reset e revoca sessioni</label><button class="btn secondary">Genera reset sicuro</button></form>'
+        .'<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="user_revoke_sessions"><input type="hidden" name="identity_id" value="'.$identityId.'"><label class="checkbox"><input type="checkbox" name="confirm" value="1" required> Confermo</label><button class="btn secondary">Revoca sessioni</button></form>';
+    if($global&&$sec['mfa'])$body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="user_disable_mfa"><input type="hidden" name="identity_id" value="'.$identityId.'"><label>Password superadmin<input type="password" name="current_password" required autocomplete="current-password"></label><label class="checkbox"><input type="checkbox" name="confirm" value="1" required> Confermo disattivazione MFA</label><button class="btn danger">Disattiva MFA</button></form>';
+    $body.='</div>';
+    // Impersonation only superadmin global or superadmin context, never target superadmin/self
+    $canImpersonate=($global||!empty($context['superadmin_context']))&&empty($identity['is_superadmin'])&&(int)$identity['id']!==(int)$actor['id'];
+    if($canImpersonate){
+        $activeMemberships=array_values(array_filter($memberships,fn($m)=>$m['status']==='active'&&$m['tenant_status']==='active'));
+        if($activeMemberships){$body.='<h3>Impersonificazione sicura</h3><p class="muted">Durata limitata, banner persistente, audit completo. Password, MFA, passkey e azioni sensibili/distruttive restano bloccate.</p><form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="start_impersonation"><label>Scuola e ruolo<select name="membership_id" required>';foreach($activeMemberships as $m)$body.='<option value="'.(int)$m['id'].'">'.h($m['tenant_name'].' · '.role_label($m['role']).' · '.($m['campus_name']?:'Tutta la scuola')).'</option>';$body.='</select></label><label>Durata<select name="duration_minutes"><option value="5">5 minuti</option><option value="15" selected>15 minuti</option><option value="30">30 minuti</option><option value="60">60 minuti</option></select></label><label class="full">Motivo obbligatorio<textarea name="reason" required minlength="10" maxlength="300" placeholder="Es. Verifica segnalazione su registro classe"></textarea></label><label>Password superadmin<input type="password" name="current_password" required autocomplete="current-password"></label><label class="checkbox"><input type="checkbox" name="confirm" value="1" required> Confermo avvio impersonificazione auditata</label></div><div class="actions"><span></span><button class="btn primary">Avvia impersonificazione</button></div></form>';}
+    }
+    $body.='<h3>Membership, ruoli e plessi</h3><div class="table-wrap"><table><thead><tr><th scope="col">Scuola</th><th scope="col">Ruolo</th><th scope="col">Plesso</th><th scope="col">Validità</th><th scope="col">Stato</th><th scope="col">Azione</th></tr></thead><tbody>';
+    foreach($memberships as $m){$body.='<tr><td><strong>'.h($m['tenant_name']).'</strong><br><span class="muted">'.h($m['tenant_code']).'</span></td><td>'.h(role_label($m['role'])).'</td><td>'.h($m['campus_name']?:'Tutta la scuola').'</td><td>'.h(trim(($m['valid_from']??'').' – '.($m['valid_to']??''))?:'—').'</td><td>'.status_badge($m['status']).'</td><td>';
+        if($global)$body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="platform_membership_status"><input type="hidden" name="membership_id" value="'.(int)$m['id'].'"><input type="hidden" name="identity_id" value="'.$identityId.'"><label>Stato<select name="status"><option value="active"'.($m['status']==='active'?' selected':'').'>Attivo</option><option value="suspended"'.($m['status']==='suspended'?' selected':'').'>Sospeso</option><option value="archived"'.($m['status']==='archived'?' selected':'').'>Archiviato</option></select></label><label class="checkbox"><input type="checkbox" name="confirm" value="1" required> Confermo</label><button class="btn secondary">Salva</button></form>';
+        else $body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="update_membership_status"><input type="hidden" name="membership_id" value="'.(int)$m['id'].'"><input type="hidden" name="confirm_sensitive" value="1"><label>Stato<select name="status"><option value="active"'.($m['status']==='active'?' selected':'').'>Attivo</option><option value="suspended"'.($m['status']==='suspended'?' selected':'').'>Sospeso</option><option value="archived"'.($m['status']==='archived'?' selected':'').'>Archiviato</option></select></label><button class="btn secondary">Salva</button></form>';
+        $body.='</td></tr>';}
+    $body.='</tbody></table></div>';
+    $body.='<h3>Anagrafiche collegate</h3>'; if(!$people)$body.='<p class="muted">Nessuna anagrafica collegata.</p>'; foreach($people as $person)$body.='<div class="row"><div><strong>'.h($person['first_name'].' '.$person['last_name']).'</strong><br><span class="muted">'.h($person['tenant_name'].' · '.$person['person_type']).'</span></div>'.status_badge($person['status']).'</div>';
+    $body.='<h3>Classi e assegnazioni</h3>'; if(!$classes)$body.='<p class="muted">Nessuna assegnazione classe.</p>'; foreach($classes as $c)$body.='<div class="row"><div><strong>'.h($c['class_name']).'</strong><br><span class="muted">'.h(trim($c['tenant_name'].' · '.($c['subject_name']??'').' · '.($c['assignment_role']??''))).'</span></div></div>';
+    $body.='<h3>Relazioni famiglia/studente</h3>'; if(!$relations&&!$studentLinks)$body.='<p class="muted">Nessuna relazione collegata.</p>';
+    foreach($relations as $r)$body.='<div class="row"><div><strong>'.h($r['first_name'].' '.$r['last_name']).'</strong><br><span class="muted">'.h(trim($r['tenant_name'].' · '.$r['relation'].' · '.($r['class_name']??''))).'</span></div>'.status_badge($r['status']).'</div>';
+    foreach($studentLinks as $r)$body.='<div class="row"><div><strong>'.h($r['first_name'].' '.$r['last_name']).'</strong><br><span class="muted">'.h(trim($r['tenant_name'].' · Studente · '.($r['class_name']??''))).'</span></div></div>';
+    $body.='<h3>Inviti</h3>'; if(!$invites)$body.='<p class="muted">Nessun invito registrato.</p>'; foreach($invites as $inv)$body.='<div class="row"><div><strong>'.h($inv['tenant_name'].' · '.role_label($inv['role'])).'</strong><br><span class="muted">Scadenza '.h($inv['expires_at']).'</span></div>'.status_badge($inv['status']).'</div>';
+    $body.='<h3>Passkey e sessioni</h3>'; if(!$passkeys)$body.='<p class="muted">Nessuna passkey attiva.</p>';
+    foreach($passkeys as $pk){$body.='<div class="row"><div><strong>'.h($pk['device_label']).'</strong><br><span class="muted">Creata '.h($pk['created_at']).' · Ultimo uso '.h($pk['last_used_at']?:'mai').'</span></div>';
+        if($global)$body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="user_revoke_passkey"><input type="hidden" name="identity_id" value="'.$identityId.'"><input type="hidden" name="credential_id" value="'.(int)$pk['id'].'"><label>Password superadmin<input type="password" name="current_password" required></label><label class="checkbox"><input type="checkbox" name="confirm" value="1" required> Confermo</label><button class="btn danger">Revoca passkey</button></form>';
+        $body.='</div>';}
+    if(!$sessions)$body.='<p class="muted">Nessuna sessione attiva registrata.</p>'; foreach($sessions as $sess)$body.='<div class="row"><div><strong>'.h($sess['device_label']).'</strong><br><span class="muted">Creata '.h($sess['created_at']).' · Ultima attività '.h($sess['last_seen_at']).'</span></div></div>';
+    $body.='<h3>Audit recente</h3><div class="table-wrap"><table><thead><tr><th scope="col">Quando</th><th scope="col">Scuola</th><th scope="col">Azione</th><th scope="col">Dettagli</th></tr></thead><tbody>';
+    foreach($auditRows as $a)$body.='<tr><td>'.h($a['created_at']).'</td><td>'.h($a['tenant_name']?:'Piattaforma').'</td><td>'.h($a['action']).'</td><td>'.h($a['details']).'</td></tr>';
+    if(!$auditRows)$body.='<tr><td colspan="4">Nessuna attività registrata.</td></tr>';
+    return $body.'</tbody></table></div></section>';
+}
+function reset_password_page(PDO $pdo,array $config,string $error=''): void {
+    $token=(string)($_GET['token']??($_POST['token']??''));
+    $row=$token?fetch_one($pdo,'SELECT r.*,i.email,i.name FROM '.table($config,'identity_reset_tokens').' r JOIN '.table($config,'identities').' i ON i.id=r.identity_id WHERE r.token_hash=?',[hash('sha256',$token)]):null;
+    $valid=$row&&empty($row['used_at'])&&strtotime($row['expires_at'])>=time();
+    $body='<div class="auth-shell"><aside class="auth-aside"><a class="brand" href="?page=login"><span class="mark">J</span><span>Jisshi</span></a><div class="aside-copy"><p class="eyebrow">Reset sicuro</p><h2>Scegli una nuova password.</h2><p>Il link è monouso e scade dopo 24 ore.</p></div></aside><main class="auth-main"><section class="auth-panel"><div class="card"><p class="eyebrow">Account</p><h1>Reimposta password</h1>';
+    if($error)$body.='<div class="alert error" role="alert">'.h($error).'</div>';
+    if(!$valid)$body.='<div class="alert error">Link non valido, scaduto o già utilizzato.</div><a class="btn secondary" href="?page=login">Torna all’accesso</a>';
+    else $body.='<p>Account: <strong>'.h($row['email']).'</strong></p><form method="post" class="auth-form">'.csrf_field().'<input type="hidden" name="action" value="reset_password"><input type="hidden" name="token" value="'.h($token).'"><label>Nuova password<input name="password" type="password" minlength="12" required autocomplete="new-password"><span class="field-help">Almeno 12 caratteri, con maiuscola, minuscola, numero e simbolo.</span></label><label>Conferma password<input name="password_confirm" type="password" minlength="12" required autocomplete="new-password"></label><button class="btn primary">Salva nuova password</button></form>';
+    layout('Reset password',$body.'</div></section></main></div>');
+}
+function handle_reset_password(PDO $pdo,array $config): void {
+    require_csrf(); $token=(string)($_POST['token']??'');
+    $row=fetch_one($pdo,'SELECT * FROM '.table($config,'identity_reset_tokens').' WHERE token_hash=?',[hash('sha256',$token)]);
+    if(!$row||!empty($row['used_at'])||strtotime($row['expires_at'])<time()){reset_password_page($pdo,$config,'Link non valido, scaduto o già utilizzato.');exit;}
+    try{$password=(string)($_POST['password']??''); if(!hash_equals($password,(string)($_POST['password_confirm']??'')))throw new ValidationException('Le password non coincidono.'); validate_password($password);
+        $pdo->beginTransaction();
+        execute_sql($pdo,'UPDATE '.table($config,'identities').' SET password_hash=?,status=\'active\',updated_at=? WHERE id=?',[password_hash($password,PASSWORD_DEFAULT),now(),(int)$row['identity_id']]);
+        execute_sql($pdo,'UPDATE '.table($config,'identity_reset_tokens').' SET used_at=? WHERE id=?',[now(),(int)$row['id']]);
+        execute_sql($pdo,'UPDATE '.table($config,'identity_sessions').' SET revoked_at=? WHERE identity_id=? AND revoked_at IS NULL',[now(),(int)$row['identity_id']]);
+        audit($pdo,$config,null,(int)$row['identity_id'],'password_reset_completed',''); $pdo->commit();
+        flash('Password aggiornata. Accedi con la nuova password.'); redirect('?page=login');
+    }catch(ValidationException $e){if($pdo->inTransaction())$pdo->rollBack();reset_password_page($pdo,$config,$e->getMessage());exit;}
+}
+
 function platform_page(PDO $pdo, array $config, array $user): string {
     require_superadmin($pdo,$config,$user);
-    $platformView=(string)($_GET['view']??'overview'); if(!in_array($platformView,['overview','schools','references','demo','integrations','system'],true))$platformView='overview';
+    $platformView=(string)($_GET['view']??'overview'); if(!in_array($platformView,['overview','schools','users','references','demo','integrations','system'],true))$platformView='overview';
     $tenants=fetch_all($pdo,'SELECT t.*, COUNT(DISTINCT m.identity_id) users, COUNT(DISTINCT s.id) students FROM '.table($config,'tenants').' t LEFT JOIN '.table($config,'memberships').' m ON m.tenant_id=t.id LEFT JOIN '.table($config,'students').' s ON s.tenant_id=t.id GROUP BY t.id ORDER BY t.is_demo ASC,t.name');
     $demo=array_values(array_filter($tenants,fn($t)=>(int)$t['is_demo']===1));
     $tenantLevels=[];foreach(fetch_all($pdo,'SELECT tenant_id,level_code FROM '.table($config,'tenant_levels').' WHERE status=\'active\' ORDER BY tenant_id,level_code') as $row)$tenantLevels[(int)$row['tenant_id']][]=$row['level_code'];
     $tenantCampuses=[];foreach(fetch_all($pdo,'SELECT * FROM '.table($config,'campuses').' ORDER BY tenant_id,is_primary DESC,name') as $row)$tenantCampuses[(int)$row['tenant_id']][]=$row;
     $mode=setting($pdo,$config,'cron_mode')?:($config['cron_mode']??'none');
     $last=setting($pdo,$config,'last_maintenance')?:'mai';
-    $body=flash_html().invite_flash_html().'<header class="page-heading"><div class="eyebrow">Area piattaforma</div><h1>Piattaforma</h1><p class="lead">Gestisci scuole, demo e sistema. Il superadmin non entra automaticamente nei dati didattici delle scuole.</p><p class="context-line">Piattaforma · Superadmin · Area: '.h(['overview'=>'Panoramica','schools'=>'Scuole','references'=>'Riferimenti ministeriali','demo'=>'Demo','integrations'=>'Integrazioni','system'=>'Sistema e backup'][$platformView]).'</p></header>'.app_update_banner($pdo,$config).tabs_html('platform',$platformView,['overview'=>'Panoramica','schools'=>'Scuole','references'=>'Riferimenti','demo'=>'Demo','integrations'=>'Integrazioni','system'=>'Sistema e backup']);
+    $body=flash_html().invite_flash_html().'<header class="page-heading"><div class="eyebrow">Area piattaforma</div><h1>Piattaforma</h1><p class="lead">Gestisci scuole, utenti, demo e sistema. L’accesso alle funzioni di una scuola richiede selezione esplicita di scuola e ruolo ed è auditato.</p><p class="context-line">Piattaforma · Superadmin · Area: '.h(['overview'=>'Panoramica','schools'=>'Scuole','users'=>'Utenti','references'=>'Riferimenti ministeriali','demo'=>'Demo','integrations'=>'Integrazioni','system'=>'Sistema e backup'][$platformView]).'</p></header>'.app_update_banner($pdo,$config).tabs_html('platform',$platformView,['overview'=>'Panoramica','schools'=>'Scuole','users'=>'Utenti','references'=>'Riferimenti','demo'=>'Demo','integrations'=>'Integrazioni','system'=>'Sistema e backup']);
     if (!$tenants) {
         $body.='<section class="empty-state" data-area="overview"><span class="pill">Primo avvio</span><h2 class="mt-3">Piattaforma vuota, pronta per la prima scuola.</h2><p>Nessun dato didattico è presente. Crea la prima istituzione oppure installa una demo separata con dati inventati.</p>'
             .'<div class="choice-grid"><article class="choice"><h3>Crea una scuola</h3><p>Configura istituzione, codice, tipologia, plessi e amministratore scolastico.</p><a class="btn primary" href="#schools">Crea scuola</a></article>'
@@ -3329,7 +3556,7 @@ function platform_page(PDO $pdo, array $config, array $user): string {
         .'<label>Nome amministratore scuola<input name="admin_name" required></label>'
         .'<label>Email amministratore scuola<input name="admin_email" type="email" required></label>'
         .'<p class="muted full">L’amministratore riceve un link di invito monouso e sceglie personalmente la password.</p>'
-        .'</div><div class="actions"><span class="muted">Il superadmin non diventa amministratore della scuola.</span><button class="btn primary" type="submit">Crea scuola</button></div></form></section>';
+        .'</div><div class="actions"><span class="muted">Il superadmin accede alle funzioni della scuola solo con contesto esplicito scuola/ruolo e audit; non viene creata una membership permanente.</span><button class="btn primary" type="submit">Crea scuola</button></div></form></section>';
 
     $referenceSources=fetch_all($pdo,'SELECT s.*,COUNT(e.id) entries FROM '.table($config,'reference_sources').' s LEFT JOIN '.table($config,'reference_entries').' e ON e.source_id=s.id GROUP BY s.id ORDER BY s.created_at DESC LIMIT 20');
     $referenceMode=reference_update_mode($pdo,$config);$referenceStatus=reference_update_status($pdo,$config);$referenceLastCheck=setting($pdo,$config,'reference_last_check');
@@ -3472,6 +3699,7 @@ function platform_page(PDO $pdo, array $config, array $user): string {
     $audit=fetch_all($pdo,'SELECT a.*,i.name identity_name,t.name tenant_name FROM '.table($config,'audit').' a LEFT JOIN '.table($config,'identities').' i ON i.id=a.identity_id LEFT JOIN '.table($config,'tenants').' t ON t.id=a.tenant_id ORDER BY a.created_at DESC LIMIT 30');
     $body.='<section class="section" data-area="system"><h2>Audit piattaforma</h2><div class="table-wrap"><table><thead><tr><th scope="col">Quando</th><th scope="col">Utente</th><th scope="col">Scuola</th><th scope="col">Azione</th><th scope="col">Dettagli</th></tr></thead><tbody>';
     foreach($audit as $a)$body.='<tr><td>'.h($a['created_at']).'</td><td>'.h($a['identity_name']?:'Sistema').'</td><td>'.h($a['tenant_name']?:'Piattaforma').'</td><td>'.h($a['action']).'</td><td>'.h($a['details']).'</td></tr>';
+    if($platformView==='users') $body.=users_management_html($pdo,$config,$user,null);
     return '<div class="area-view area-'.$platformView.'">'.$body.'</tbody></table></div></section></div>';
 }
 
@@ -3480,9 +3708,9 @@ function handle_platform_action(PDO $pdo, array $config, array $user): void {
     $action=(string)($_POST['action']??'');
     try {
         if ($action==='logout') {
-            $_SESSION=[]; if(ini_get('session.use_cookies')){ $cp=session_get_cookie_params(); setcookie(session_name(),'',time()-42000,$cp['path'],$cp['domain'],$cp['secure'],$cp['httponly']); } session_destroy(); redirect('?page=login');
+            if(impersonation_state())end_impersonation($pdo,$config,'logout'); $_SESSION=[]; if(ini_get('session.use_cookies')){ $cp=session_get_cookie_params(); setcookie(session_name(),'',time()-42000,$cp['path'],$cp['domain'],$cp['secure'],$cp['httponly']); } session_destroy(); redirect('?page=login');
         }
-        if ($action==='switch_context') { $ok=switch_context_value($pdo,$config,$user,true); redirect($ok && !empty($_SESSION['platform_tenant_id']) ? '?page=platform&view=schools#school-'.(int)$_SESSION['platform_tenant_id'] : ($ok && (($_SESSION['context_mode']??'')==='tenant') ? '?page=dashboard' : '?page=platform')); }
+        if ($action==='switch_context') { $ok=switch_context_value($pdo,$config,$user,true); redirect($ok && (($_SESSION['context_mode']??'')==='superadmin_tenant') ? '?page=dashboard' : ($ok && !empty($_SESSION['platform_tenant_id']) ? '?page=platform&view=schools#school-'.(int)$_SESSION['platform_tenant_id'] : ($ok && (($_SESSION['context_mode']??'')==='tenant') ? '?page=dashboard' : '?page=platform'))); }
         require_superadmin($pdo,$config,$user);
         switch($action){
             case 'create_school':
@@ -3753,12 +3981,88 @@ function handle_platform_action(PDO $pdo, array $config, array $user): void {
                 create_schema($pdo,$config);
                 audit($pdo,$config,null,(int)$user['id'],'backup_restored','');
                 flash('Backup completo ripristinato. Snapshot pre-ripristino cifrato: '.basename($rollbackFile)); redirect('?page=platform&view=system');
+            case 'platform_invite_user': {
+                $tenantId=(int)($_POST['tenant_id']??0);$tenantRow=fetch_one($pdo,'SELECT * FROM '.table($config,'tenants').' WHERE id=? AND status=\'active\'',[$tenantId]);if(!$tenantRow)throw new ValidationException('Scuola non trovata o non attiva.');
+                $role=(string)($_POST['role']??'teacher');if(!in_array($role,['admin','secretary','teacher','parent','student'],true))throw new ValidationException('Ruolo non valido.');
+                $first=clean_text($_POST['first_name']??'',100,'Nome');$last=clean_text($_POST['last_name']??'',100,'Cognome');$email=valid_email((string)($_POST['email']??''));
+                $identity=fetch_one($pdo,'SELECT id FROM '.table($config,'identities').' WHERE email=?',[$email]);
+                $type=in_array($role,['admin','secretary','teacher'],true)?'staff':($role==='parent'?'guardian':'student');
+                $personId=ensure_person($pdo,$config,$tenantId,$identity?(int)$identity['id']:null,$first,$last,$type,$email);
+                if($identity)execute_sql($pdo,'INSERT INTO '.table($config,'memberships').' (identity_id,tenant_id,campus_id,role,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE status=IF(status=\'active\',status,\'invited\'),updated_at=VALUES(updated_at)',[(int)$identity['id'],$tenantId,0,$role,'invited',now(),now()]);
+                flash_invite(create_invitation($pdo,$config,$tenantId,$email,$role,(int)$user['id'],$identity?(int)$identity['id']:null,$personId));
+                audit($pdo,$config,$tenantId,(int)$user['id'],'platform_user_invited',$role);flash('Invito utente creato.');redirect('?page=platform&view=users');}
+            case 'user_identity_status': {
+                if(empty($_POST['confirm']))throw new ValidationException('Conferma necessaria.');
+                $identityId=(int)($_POST['identity_id']??0);$status=in_array($_POST['status']??'',['active','suspended'],true)?$_POST['status']:'active';
+                if($identityId===(int)$user['id'])throw new ValidationException('Non puoi modificare lo stato del tuo account superadmin.');
+                if(is_superadmin($pdo,$config,$identityId))throw new ValidationException('Lo stato di un altro superadmin non è modificabile da questa funzione.');
+                execute_sql($pdo,'UPDATE '.table($config,'identities').' SET status=?,updated_at=? WHERE id=?',[$status,now(),$identityId]);
+                if($status!=='active')execute_sql($pdo,'UPDATE '.table($config,'identity_sessions').' SET revoked_at=? WHERE identity_id=? AND revoked_at IS NULL',[now(),$identityId]);
+                audit($pdo,$config,null,(int)$user['id'],'user_identity_status','target='.$identityId.' status='.$status);flash('Stato account aggiornato.');redirect('?page=platform&view=users&user_id='.$identityId);}
+            case 'platform_membership_status': {
+                if(empty($_POST['confirm']))throw new ValidationException('Conferma necessaria.');
+                $membership=fetch_one($pdo,'SELECT * FROM '.table($config,'memberships').' WHERE id=?',[(int)($_POST['membership_id']??0)]);if(!$membership)throw new ValidationException('Membership non trovata.');
+                $status=in_array($_POST['status']??'',['active','suspended','archived'],true)?$_POST['status']:'active';
+                if($membership['role']==='admin'&&$status!=='active'){ $admins=(int)(fetch_one($pdo,'SELECT COUNT(*) c FROM '.table($config,'memberships').' WHERE tenant_id=? AND role=\'admin\' AND status=\'active\'',[(int)$membership['tenant_id']])['c']??0); if($admins<=1)throw new ValidationException('Non è possibile sospendere o archiviare l’ultimo amministratore attivo.');}
+                execute_sql($pdo,'UPDATE '.table($config,'memberships').' SET status=?,updated_at=? WHERE id=?',[$status,now(),(int)$membership['id']]);
+                audit($pdo,$config,(int)$membership['tenant_id'],(int)$user['id'],'platform_membership_status','membership='.(int)$membership['id'].' status='.$status);flash('Membership aggiornata.');redirect('?page=platform&view=users&user_id='.(int)$membership['identity_id']);}
+            case 'user_reset_link': case 'user_revoke_sessions': case 'user_disable_mfa': case 'user_revoke_passkey': {
+                if(empty($_POST['confirm']))throw new ValidationException('Conferma necessaria.');
+                $identityId=(int)($_POST['identity_id']??0);$identity=fetch_one($pdo,'SELECT id FROM '.table($config,'identities').' WHERE id=?',[$identityId]);if(!$identity)throw new ValidationException('Utente non trovato.');
+                if($action==='user_reset_link'){if(is_superadmin($pdo,$config,$identityId)&&$identityId!==(int)$user['id'])throw new ValidationException('Reset di un altro superadmin non consentito da questa funzione.');$_SESSION['reset_link']=create_reset_link($pdo,$config,$identityId,(int)$user['id']);flash('Link di reset sicuro generato.');}
+                elseif($action==='user_revoke_sessions'){execute_sql($pdo,'UPDATE '.table($config,'identity_sessions').' SET revoked_at=? WHERE identity_id=? AND revoked_at IS NULL',[now(),$identityId]);audit($pdo,$config,null,(int)$user['id'],'user_sessions_revoked','target='.$identityId);flash('Sessioni utente revocate.');}
+                elseif($action==='user_disable_mfa'){require_current_password($pdo,$config,(int)$user['id']);execute_sql($pdo,'UPDATE '.table($config,'identity_mfa').' SET enabled=0,updated_at=? WHERE identity_id=?',[now(),$identityId]);audit($pdo,$config,null,(int)$user['id'],'user_mfa_disabled_by_superadmin','target='.$identityId);flash('MFA utente disattivata.');}
+                else{require_current_password($pdo,$config,(int)$user['id']);execute_sql($pdo,'UPDATE '.table($config,'webauthn_credentials').' SET revoked_at=? WHERE id=? AND identity_id=?',[now(),(int)($_POST['credential_id']??0),$identityId]);audit($pdo,$config,null,(int)$user['id'],'user_passkey_revoked_by_superadmin','target='.$identityId);flash('Passkey utente revocata.');}
+                redirect('?page=platform&view=users&user_id='.$identityId);}
+            case 'bulk_users': {
+                if(empty($_POST['confirm']))throw new ValidationException('Conferma necessaria per azione multipla.');
+                $ids=array_values(array_unique(array_filter(array_map('intval',(array)($_POST['identity_ids']??[])))));if(!$ids||count($ids)>500)throw new ValidationException('Seleziona da 1 a 500 utenti.');
+                $bulk=(string)($_POST['bulk_action']??'');$done=0;
+                foreach($ids as $identityId){if($identityId===(int)$user['id']||is_superadmin($pdo,$config,$identityId))continue;
+                    if($bulk==='activate')execute_sql($pdo,'UPDATE '.table($config,'identities').' SET status=\'active\',updated_at=? WHERE id=?',[now(),$identityId]);
+                    elseif($bulk==='suspend'){execute_sql($pdo,'UPDATE '.table($config,'identities').' SET status=\'suspended\',updated_at=? WHERE id=?',[now(),$identityId]);execute_sql($pdo,'UPDATE '.table($config,'identity_sessions').' SET revoked_at=? WHERE identity_id=? AND revoked_at IS NULL',[now(),$identityId]);}
+                    elseif($bulk==='revoke_sessions')execute_sql($pdo,'UPDATE '.table($config,'identity_sessions').' SET revoked_at=? WHERE identity_id=? AND revoked_at IS NULL',[now(),$identityId]);
+                    else throw new ValidationException('Azione multipla non valida.');
+                    $done++;}
+                audit($pdo,$config,null,(int)$user['id'],'users_bulk',$bulk.':'.$done);flash($done.' utenti aggiornati.');redirect('?page=platform&view=users');}
+            case 'import_users_preview': {
+                $_SESSION['user_import_preview_global']=['rows'=>user_import_preview_from_upload(true)];flash('Anteprima importazione utenti pronta.');redirect('?page=platform&view=users');}
+            case 'import_users_cancel': unset($_SESSION['user_import_preview_global']);flash('Anteprima importazione annullata.');redirect('?page=platform&view=users');
+            case 'import_users_commit': {
+                if(empty($_POST['confirm']))throw new ValidationException('Conferma necessaria.');
+                $preview=$_SESSION['user_import_preview_global']??null;if(!is_array($preview))throw new ValidationException('Anteprima importazione non disponibile.');
+                $created=0;$skipped=0;$pdo->beginTransaction();
+                foreach($preview['rows']??[] as $row){if(!empty($row['errors'])||!empty($row['duplicate'])){$skipped++;continue;}
+                    $tenantRow=fetch_one($pdo,'SELECT id FROM '.table($config,'tenants').' WHERE code=? AND status=\'active\'',[$row['tenant_code']]);if(!$tenantRow){$skipped++;continue;}
+                    $tenantId=(int)$tenantRow['id'];$campusId=0;if(!empty($row['campus_code'])){$campus=fetch_one($pdo,'SELECT id FROM '.table($config,'campuses').' WHERE tenant_id=? AND code=?',[$tenantId,$row['campus_code']]);$campusId=(int)($campus['id']??0);}
+                    $identity=fetch_one($pdo,'SELECT id FROM '.table($config,'identities').' WHERE email=?',[$row['email']]);
+                    $type=in_array($row['role'],['admin','secretary','teacher'],true)?'staff':($row['role']==='parent'?'guardian':'student');
+                    $personId=ensure_person($pdo,$config,$tenantId,$identity?(int)$identity['id']:null,$row['first_name'],$row['last_name'],$type,$row['email']);
+                    if($identity)execute_sql($pdo,'INSERT INTO '.table($config,'memberships').' (identity_id,tenant_id,campus_id,role,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE status=IF(status=\'active\',status,\'invited\'),updated_at=VALUES(updated_at)',[(int)$identity['id'],$tenantId,$campusId,$row['role'],'invited',now(),now()]);
+                    create_invitation($pdo,$config,$tenantId,$row['email'],$row['role'],(int)$user['id'],$identity?(int)$identity['id']:null,$personId,null,$campusId);$created++;}
+                $pdo->commit();unset($_SESSION['user_import_preview_global']);audit($pdo,$config,null,(int)$user['id'],'users_imported','created='.$created.' skipped='.$skipped);flash('Importazione utenti completata: '.$created.' inviti creati, '.$skipped.' righe saltate.');redirect('?page=platform&view=users');}
+            case 'start_impersonation': {
+                if(empty($_POST['confirm']))throw new ValidationException('Conferma necessaria.');
+                require_current_password($pdo,$config,(int)$user['id']);
+                $reason=clean_text($_POST['reason']??'',300,'Motivo impersonificazione');if(mb_strlen($reason)<10)throw new ValidationException('Il motivo deve contenere almeno 10 caratteri.');
+                $duration=max(5,min(60,(int)($_POST['duration_minutes']??15)));if(!in_array($duration,[5,15,30,60],true))$duration=15;
+                $membership=fetch_one($pdo,'SELECT m.*,t.name tenant_name,t.status tenant_status,i.name target_name,i.email target_email,i.status identity_status FROM '.table($config,'memberships').' m JOIN '.table($config,'tenants').' t ON t.id=m.tenant_id JOIN '.table($config,'identities').' i ON i.id=m.identity_id WHERE m.id=?',[(int)($_POST['membership_id']??0)]);
+                if(!$membership||$membership['status']!=='active'||$membership['tenant_status']!=='active'||($membership['identity_status']??'active')!=='active')throw new ValidationException('Utente, scuola o ruolo non disponibili per impersonificazione.');
+                if((int)$membership['identity_id']===(int)$user['id'])throw new ValidationException('Non puoi impersonare te stesso.');
+                if(is_superadmin($pdo,$config,(int)$membership['identity_id']))throw new ValidationException('Impersonificazione di altri superadmin non consentita.');
+                $today=date('Y-m-d');if((!empty($membership['valid_from'])&&$membership['valid_from']>$today)||(!empty($membership['valid_to'])&&$membership['valid_to']<$today))throw new ValidationException('Membership non valida nella data corrente.');
+                $_SESSION['impersonation']=['actor_id'=>(int)$user['id'],'actor_name'=>$user['name'],'target_id'=>(int)$membership['identity_id'],'target_name'=>$membership['target_name'],'tenant_id'=>(int)$membership['tenant_id'],'membership_id'=>(int)$membership['id'],'role'=>$membership['role'],'reason'=>$reason,'started_at'=>time(),'expires_at'=>time()+$duration*60];
+                $_SESSION['membership_id']=(int)$membership['id'];$_SESSION['context_mode']='tenant';unset($_SESSION['superadmin_context'],$_SESSION['platform_tenant_id']);
+                audit($pdo,$config,(int)$membership['tenant_id'],(int)$user['id'],'impersonation_started','target='.(int)$membership['identity_id'].' role='.$membership['role'].' duration='.$duration.' reason='.$reason);
+                session_regenerate_id(true);rotate_csrf();flash('Impersonificazione avviata per '.$duration.' minuti.');redirect('?page=dashboard');}
+            case 'stop_impersonation': {
+                $imp=end_impersonation($pdo,$config,'manual');flash($imp?'Impersonificazione terminata.':'Nessuna impersonificazione attiva.');redirect('?page=platform&view=users'.($imp?'&user_id='.(int)$imp['target_id']:''));}
             default:
                 throw new ValidationException('Azione piattaforma non riconosciuta.');
         }
     } catch(ValidationException $e){
         if($pdo->inTransaction())$pdo->rollBack();
-        flash($e->getMessage(),'error'); redirect('?page=platform');
+        flash($e->getMessage(),'error'); redirect(str_contains($action,'user')||str_contains($action,'impersonation')||str_contains($action,'membership')?'?page=platform&view=users':'?page=platform');
         if($pdo->inTransaction())$pdo->rollBack();
         flash($e->getMessage(),'error'); redirect(str_contains($action,'module')?'?page=modules&module='.urlencode((string)($_POST['module']??'segreteria')):'?page=dashboard');
     } catch(Throwable $e){
@@ -3817,7 +4121,7 @@ function admin_page(PDO $pdo, array $config, array $user, array $context): strin
         return $body.'</section>';
     }
     if($view==='audit'){
-        if($module==='report'&&$can)$body.='<form method="post" class="inline-form mt-4">'.csrf_field().'<input type="hidden" name="action" value="create_api_token"><label>Nome token API<input name="name" value="Reportistica"></label><button class="btn secondary">Crea token API sola lettura</button></form><p class="muted">Endpoint: <code>?route=api_modules</code> con header Authorization Bearer. Export CSV gestioni: <code>?route=export_modules</code>.</p>';
+        if($module==='report'&&$can)$body.='<form method="post" class="inline-form mt-4">'.csrf_field().'<input type="hidden" name="action" value="create_api_token"><label class="checkbox"><input type="checkbox" name="confirm_sensitive" value="1" required> Confermo azione sensibile</label><label>Nome token API<input name="name" value="Reportistica"></label><button class="btn secondary">Crea token API sola lettura</button></form><p class="muted">Endpoint: <code>?route=api_modules</code> con header Authorization Bearer. Export CSV gestioni: <code>?route=export_modules</code>.</p>';
  $q=trim((string)($_GET['q']??''));
         $where='a.tenant_id=?';$params=[$tenant];
         if($q!==''){$where.=' AND (a.action LIKE ? OR a.details LIKE ?)';$like='%'.$q.'%';array_push($params,$like,$like);}
@@ -3832,18 +4136,24 @@ function admin_page(PDO $pdo, array $config, array $user, array $context): strin
     return $body;
 }
 
-function require_admin(array $context): void { if($context['role']!=='admin'){http_response_code(403);exit('Permesso negato.');} }
+function require_admin(array $context): void { if(empty($context['superadmin_context'])&&$context['role']!=='admin'){http_response_code(403);exit('Permesso negato.');} }
 function require_manage(array $context): void { if(!can_manage($context)){http_response_code(403);exit('Permesso negato.');} }
-function require_teacher_or_manage(array $context): void { if(!can_manage($context)&&!is_teacher($context)){http_response_code(403);exit('Permesso negato.');} }
+function require_teacher_or_manage(array $context): void { if(empty($context['superadmin_context'])&&!can_manage($context)&&!is_teacher($context)){http_response_code(403);exit('Permesso negato.');} }
 
 function handle_action(PDO $pdo, array $config, array $user, array $context): void {
     require_csrf();
     $action=(string)($_POST['action']??'');
     $tenant=(int)$context['tenant_id'];
     try {
+        if(impersonation_state() && $action!=='stop_impersonation' && $action!=='logout' && impersonation_blocked_action($action)) throw new ValidationException('Azione sensibile o distruttiva non consentita durante l’impersonificazione. Termina l’impersonificazione e operala con il tuo account superadmin.');
+        if($action!=='logout') audit_context_action($pdo,$config,$user,$context,$action);
+        if(!empty($context['superadmin_context']) && in_array($action,['bulk_students','bulk_memberships','import_commit','import_users_commit','create_api_token','create_webhook','update_membership_status'],true) && empty($_POST['confirm']) && empty($_POST['confirm_sensitive'])) {
+            // Le azioni massive/import hanno già conferme dedicate; token/webhook/ruoli richiedono conferma esplicita nel contesto superadmin.
+            if(in_array($action,['create_api_token','create_webhook','update_membership_status'],true)) throw new ValidationException('Conferma esplicita necessaria per questa azione sensibile nel contesto superadmin.');
+        }
         switch($action){
-            case 'logout': $_SESSION=[]; if(ini_get('session.use_cookies')){ $cp=session_get_cookie_params(); setcookie(session_name(),'',time()-42000,$cp['path'],$cp['domain'],$cp['secure'],$cp['httponly']); } session_destroy(); redirect('?page=login');
-            case 'switch_context': $ok=switch_context_value($pdo,$config,$user,is_superadmin($pdo,$config,(int)$user['id'])); if(!$ok) throw new ValidationException('Scuola o ruolo non disponibile per il tuo account.'); session_regenerate_id(true); rotate_csrf(); redirect(!empty($_SESSION['platform_tenant_id'])?'?page=platform&view=schools#school-'.(int)$_SESSION['platform_tenant_id']:((($_SESSION['context_mode']??'')==='platform')?'?page=platform':'?page=dashboard'));
+            case 'logout': if(impersonation_state())end_impersonation($pdo,$config,'logout'); $_SESSION=[]; if(ini_get('session.use_cookies')){ $cp=session_get_cookie_params(); setcookie(session_name(),'',time()-42000,$cp['path'],$cp['domain'],$cp['secure'],$cp['httponly']); } session_destroy(); redirect('?page=login');
+            case 'switch_context': $ok=switch_context_value($pdo,$config,$user,is_superadmin($pdo,$config,(int)$user['id'])); if(!$ok) throw new ValidationException('Scuola o ruolo non disponibile per il tuo account.'); session_regenerate_id(true); rotate_csrf(); redirect((($_SESSION['context_mode']??'')==='superadmin_tenant')?'?page=dashboard':(!empty($_SESSION['platform_tenant_id'])?'?page=platform&view=schools#school-'.(int)$_SESSION['platform_tenant_id']:((($_SESSION['context_mode']??'')==='platform')?'?page=platform':'?page=dashboard')));
             case 'apply_school_preset':
                 require_manage($context);
                 $campusId=(int)($_POST['campus_id']??0);$yearId=(int)($_POST['academic_year_id']??0);
@@ -3870,7 +4180,7 @@ function handle_action(PDO $pdo, array $config, array $user, array $context): vo
                 if($action==='create_campus'){
                     $code=campus_code_candidate($pdo,$config,$tenant,$name,strtoupper(clean_text($_POST['code']??'',40,'Codice plesso',false)));
                     $makePrimary=$requestedPrimary||!$existingCampuses;
-                    if($makePrimary && $currentPrimary && $context['role']!=='admin')throw new ValidationException('Solo l’amministratore scuola può cambiare il plesso principale.');
+                    if($makePrimary && $currentPrimary && empty($context['superadmin_context']) && $context['role']!=='admin')throw new ValidationException('Solo l’amministratore scuola può cambiare il plesso principale.');
                     $pdo->beginTransaction();
                     execute_sql($pdo,'INSERT INTO '.table($config,'campuses').' (tenant_id,code,name,address,city,postal_code,phone,email,reference_code,province,region,is_primary,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                         [$tenant,$code,$name,clean_text($_POST['address']??'',255,'Indirizzo',false)?:null,clean_text($_POST['city']??'',120,'Comune',false)?:null,clean_text($_POST['postal_code']??'',20,'CAP',false)?:null,clean_text($_POST['phone']??'',60,'Telefono',false)?:null,trim((string)($_POST['email']??''))?valid_email((string)$_POST['email']):null,strtoupper(clean_text($_POST['reference_code']??'',80,'Codice meccanografico plesso',false))?:null,clean_text($_POST['province']??'',160,'Provincia',false)?:null,clean_text($_POST['region']??'',160,'Regione',false)?:null,0,'active',now(),now()]);
@@ -4131,7 +4441,7 @@ function handle_action(PDO $pdo, array $config, array $user, array $context): vo
                 require_manage($context);
                 $role=(string)($_POST['role']??'teacher');
                 if(!in_array($role,['admin','secretary','teacher','parent','student'],true))throw new ValidationException('Ruolo non valido.');
-                if($context['role']!=='admin' && in_array($role,['admin','secretary'],true)){http_response_code(403);exit('Solo l’amministratore può invitare amministratori o segreteria.');}
+                if(empty($context['superadmin_context'])&&$context['role']!=='admin' && in_array($role,['admin','secretary'],true)){http_response_code(403);exit('Solo l’amministratore può invitare amministratori o segreteria.');}
                 $first=clean_text($_POST['first_name']??($_POST['name']??''),100,'Nome');$last=clean_text($_POST['last_name']??'',100,'Cognome',false);
                 if($last==='' && str_contains($first,' '))[$first,$last]=split_name($first);
                 $email=valid_email((string)($_POST['email']??''));
@@ -4162,7 +4472,7 @@ function handle_action(PDO $pdo, array $config, array $user, array $context): vo
                 require_manage($context);
                 $membership=fetch_one($pdo,'SELECT * FROM '.table($config,'memberships').' WHERE id=? AND tenant_id=?',[(int)($_POST['membership_id']??0),$tenant]);
                 if(!$membership)throw new ValidationException('Ruolo non trovato.');
-                if($context['role']!=='admin' && in_array($membership['role'],['admin','secretary'],true)){http_response_code(403);exit('Permesso negato.');}
+                if(empty($context['superadmin_context'])&&$context['role']!=='admin' && in_array($membership['role'],['admin','secretary'],true)){http_response_code(403);exit('Permesso negato.');}
                 $status=in_array($_POST['status']??'',['active','suspended','archived'],true)?$_POST['status']:'active';
                 if($membership['role']==='admin' && $status!=='active'){
                     $admins=(int)(fetch_one($pdo,'SELECT COUNT(*) c FROM '.table($config,'memberships').' WHERE tenant_id=? AND role=\'admin\' AND status=\'active\'',[$tenant])['c']??0);
@@ -4173,12 +4483,12 @@ function handle_action(PDO $pdo, array $config, array $user, array $context): vo
                 audit($pdo,$config,$tenant,(int)$user['id'],'membership_status',$membership['id'].':'.$status);flash('Ruolo aggiornato.');redirect('?page=people&view=staff');
             case 'create_lesson':
                 require_teacher_or_manage($context);
-                $teacherId=is_teacher($context)?(int)$user['id']:(int)($_POST['teacher_id']??0);
+                $teacherId=(!empty($context['superadmin_context'])?((int)($_POST['teacher_id']??0)?:(int)$user['id']):(is_teacher($context)?(int)$user['id']:(int)($_POST['teacher_id']??0)));
                 $classId=(int)($_POST['class_id']??0); $subjectId=(int)($_POST['subject_id']??0);
                 if(!fetch_one($pdo,'SELECT id FROM '.table($config,'classes').' WHERE id=? AND tenant_id=?',[$classId,$tenant])) throw new ValidationException('Classe non trovata in questa scuola.');
                 if(!fetch_one($pdo,'SELECT id FROM '.table($config,'subjects').' WHERE id=? AND tenant_id=?',[$subjectId,$tenant])) throw new ValidationException('Materia non trovata in questa scuola.');
-                if(!fetch_one($pdo,'SELECT id FROM '.table($config,'memberships').' WHERE tenant_id=? AND identity_id=? AND role="teacher"',[$tenant,$teacherId])) throw new ValidationException('Docente non trovato in questa scuola.');
-                if(is_teacher($context) && !fetch_one($pdo,'SELECT id FROM '.table($config,'assignments').' WHERE tenant_id=? AND identity_id=? AND class_id=? AND subject_id=?',[$tenant,$teacherId,$classId,$subjectId])) throw new ValidationException('Non sei assegnato a questa classe e materia.');
+                if(empty($context['superadmin_context'])&&!fetch_one($pdo,'SELECT id FROM '.table($config,'memberships').' WHERE tenant_id=? AND identity_id=? AND role="teacher"',[$tenant,$teacherId])) throw new ValidationException('Docente non trovato in questa scuola.');
+                if(empty($context['superadmin_context'])&&is_teacher($context) && !fetch_one($pdo,'SELECT id FROM '.table($config,'assignments').' WHERE tenant_id=? AND identity_id=? AND class_id=? AND subject_id=?',[$tenant,$teacherId,$classId,$subjectId])) throw new ValidationException('Non sei assegnato a questa classe e materia.');
                 $lessonDate=valid_date((string)($_POST['lesson_date']??''),'Data lezione');
                 $starts=(string)($_POST['starts_at']??''); $ends=(string)($_POST['ends_at']??'');
                 if(!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/',$starts)||!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/',$ends)||$ends<=$starts) throw new ValidationException('Orario lezione non valido.');
@@ -4190,7 +4500,7 @@ function handle_action(PDO $pdo, array $config, array $user, array $context): vo
                 $lessonId=(int)$_POST['lesson_id'];
                 $lesson=fetch_one($pdo,'SELECT * FROM '.table($config,'lessons').' WHERE id=? AND tenant_id=?',[$lessonId,$tenant]);
                 if(!$lesson) throw new ValidationException('Lezione non trovata in questa scuola.');
-                if(is_teacher($context)&&(int)$lesson['teacher_id']!==(int)$user['id']) throw new ValidationException('Puoi compilare solo le tue lezioni.');
+                if(empty($context['superadmin_context'])&&is_teacher($context)&&(int)$lesson['teacher_id']!==(int)$user['id']) throw new ValidationException('Puoi compilare solo le tue lezioni.');
                 $pdo->beginTransaction();
                 execute_sql($pdo,'UPDATE '.table($config,'lessons').' SET topic=?,homework=?,notes=?,signed_at=? WHERE id=? AND tenant_id=?',[clean_text($_POST['topic']??'',500,'Argomento',false),clean_text($_POST['homework']??'',5000,'Compiti',false),clean_text($_POST['notes']??'',5000,'Note',false),now(),$lessonId,$tenant]);
                 foreach((array)($_POST['attendance']??[]) as $studentId=>$status){
@@ -4209,7 +4519,7 @@ function handle_action(PDO $pdo, array $config, array $user, array $context): vo
                 if(!$student) throw new ValidationException('Studente non trovato in questa scuola.');
                 $subjectId=(int)($_POST['subject_id']??0);
                 if(!fetch_one($pdo,'SELECT id FROM '.table($config,'subjects').' WHERE id=? AND tenant_id=?',[$subjectId,$tenant])) throw new ValidationException('Materia non trovata in questa scuola.');
-                if(is_teacher($context) && !fetch_one($pdo,'SELECT id FROM '.table($config,'assignments').' WHERE tenant_id=? AND identity_id=? AND class_id=? AND subject_id=?',[$tenant,(int)$user['id'],(int)$student['class_id'],$subjectId])) throw new ValidationException('Non sei assegnato a questo studente e materia.');
+                if(empty($context['superadmin_context'])&&is_teacher($context) && !fetch_one($pdo,'SELECT id FROM '.table($config,'assignments').' WHERE tenant_id=? AND identity_id=? AND class_id=? AND subject_id=?',[$tenant,(int)$user['id'],(int)$student['class_id'],$subjectId])) throw new ValidationException('Non sei assegnato a questo studente e materia.');
                 $gradeDate=valid_date((string)($_POST['grade_date']??date('Y-m-d')),'Data valutazione');
                 execute_sql($pdo,'INSERT INTO '.table($config,'grades').' (tenant_id,student_id,subject_id,teacher_id,grade_date,value,description,published) VALUES (?,?,?,?,?,?,?,?)',
                     [$tenant,(int)$student['id'],$subjectId,(int)$user['id'],$gradeDate,clean_text($_POST['value']??'',20,'Valutazione'),clean_text($_POST['description']??'',255,'Descrizione',false),empty($_POST['published'])?0:1]);
@@ -4418,18 +4728,18 @@ function handle_action(PDO $pdo, array $config, array $user, array $context): vo
             case 'revoke_passkey':{
                 execute_sql($pdo,'UPDATE '.table($config,'webauthn_credentials').' SET revoked_at=? WHERE id=? AND identity_id=?',[now(),(int)($_POST['credential_id']??0),(int)$user['id']]);
                 audit($pdo,$config,$tenant,(int)$user['id'],'passkey_revoked','');flash('Passkey revocata.');redirect('?page=security#passkey');}
-            case 'create_api_token':{ if(!in_array($context['role'],['admin','secretary'],true))throw new ValidationException('Token API riservati ad amministrazione e segreteria.');
+            case 'create_api_token':{ if(empty($context['superadmin_context'])&&!in_array($context['role'],['admin','secretary'],true))throw new ValidationException('Token API riservati ad amministrazione e segreteria.');
                 $raw=bin2hex(random_bytes(32));$days=max(1,min(365,(int)($_POST['expires_days']??90)));$rate=max(1,min(1000,(int)($_POST['rate_limit']??120)));
                 execute_sql($pdo,'INSERT INTO '.table($config,'api_tokens').' (tenant_id,name,token_hash,scopes,status,expires_at,rate_limit_per_minute,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?)',[$tenant,trim((string)($_POST['name']??'API'))?:'API',hash('sha256',$raw),in_array($_POST['scopes']??'',['read','read,reports','reports'],true)?$_POST['scopes']:'read','active',date('Y-m-d H:i:s',time()+$days*86400),$rate,(int)$user['id'],now()]);
                 audit($pdo,$config,$tenant,(int)$user['id'],'api_token_created','');flash('Token API creato: copialo ora, non verrà mostrato di nuovo: '.$raw);redirect('?page=modules&module=report');}
-            case 'revoke_api_token':{ if(!in_array($context['role'],['admin','secretary'],true))throw new ValidationException('Token API riservati ad amministrazione e segreteria.');
+            case 'revoke_api_token':{ if(empty($context['superadmin_context'])&&!in_array($context['role'],['admin','secretary'],true))throw new ValidationException('Token API riservati ad amministrazione e segreteria.');
                 execute_sql($pdo,'UPDATE '.table($config,'api_tokens').' SET status="revoked" WHERE tenant_id=? AND id=?',[$tenant,(int)($_POST['token_id']??0)]);
                 audit($pdo,$config,$tenant,(int)$user['id'],'api_token_revoked','');flash('Token API revocato.');redirect('?page=modules&module=report');}
-            case 'create_webhook':{ if(!in_array($context['role'],['admin','secretary'],true))throw new ValidationException('Webhook riservati ad amministrazione e segreteria.');
+            case 'create_webhook':{ if(empty($context['superadmin_context'])&&!in_array($context['role'],['admin','secretary'],true))throw new ValidationException('Webhook riservati ad amministrazione e segreteria.');
                 $url=validate_webhook_url((string)($_POST['url']??''));$secret=bin2hex(random_bytes(32));
                 execute_sql($pdo,'INSERT INTO '.table($config,'webhook_subscriptions').' (tenant_id,name,url,secret_encrypted,events,status,created_by,created_at) VALUES (?,?,?,?,?,?,?,?)',[$tenant,trim((string)($_POST['name']??'Webhook'))?:'Webhook',$url,secret_encrypt($config,$secret),'module.status_changed','active',(int)$user['id'],now()]);
                 audit($pdo,$config,$tenant,(int)$user['id'],'webhook_created','');flash('Webhook creato: copia ora il segreto di firma, non verrà mostrato di nuovo: '.$secret);redirect('?page=modules&module=report');}
-            case 'revoke_webhook':{ if(!in_array($context['role'],['admin','secretary'],true))throw new ValidationException('Webhook riservati ad amministrazione e segreteria.');
+            case 'revoke_webhook':{ if(empty($context['superadmin_context'])&&!in_array($context['role'],['admin','secretary'],true))throw new ValidationException('Webhook riservati ad amministrazione e segreteria.');
                 execute_sql($pdo,'UPDATE '.table($config,'webhook_subscriptions').' SET status="revoked" WHERE tenant_id=? AND id=?',[$tenant,(int)($_POST['webhook_id']??0)]);
                 audit($pdo,$config,$tenant,(int)$user['id'],'webhook_revoked','');flash('Webhook revocato.');redirect('?page=modules&module=report');}
             case 'create_module_record':{
@@ -4534,6 +4844,53 @@ function handle_action(PDO $pdo, array $config, array $user, array $context): vo
                 execute_sql($pdo,'INSERT INTO '.table($config,'module_attachments').' (tenant_id,record_id,original_name,stored_name,mime_type,size_bytes,sha256,classification,version_no,retention_until,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',[$tenant,$recordId,$original,$stored,$mime,$size,$sha,in_array($_POST['classification']??'',['internal','restricted','published'],true)?$_POST['classification']:'internal',$versionNo,optional_date($_POST['retention_until']??'','Conservazione'),(int)$user['id'],now()]);
                 module_event($pdo,$config,$tenant,$recordId,'attachment_added',(string)$record['status'],(string)$record['status'],(int)$user['id'],$original);
                 audit($pdo,$config,$tenant,(int)$user['id'],'module_attachment_added',(string)$record['module']);flash('Documento caricato come versione '.$versionNo.' e verificato con checksum.');redirect('?page=modules&module='.$record['module'].'&record_id='.$recordId);}
+            case 'bulk_memberships': {
+                require_manage($context); if(empty($_POST['confirm']))throw new ValidationException('Conferma necessaria per azione multipla.');
+                $ids=array_values(array_unique(array_filter(array_map('intval',(array)($_POST['identity_ids']??[])))));if(!$ids||count($ids)>500)throw new ValidationException('Seleziona da 1 a 500 utenti.');
+                $bulk=(string)($_POST['bulk_action']??'');$done=0;
+                foreach($ids as $identityId){
+                    if($bulk==='revoke_sessions'){if(fetch_one($pdo,'SELECT id FROM '.table($config,'memberships').' WHERE tenant_id=? AND identity_id=?',[$tenant,$identityId])){execute_sql($pdo,'UPDATE '.table($config,'identity_sessions').' SET revoked_at=? WHERE identity_id=? AND revoked_at IS NULL',[now(),$identityId]);$done++;}continue;}
+                    $status=['activate'=>'active','suspend'=>'suspended','archive'=>'archived'][$bulk]??null;if(!$status)throw new ValidationException('Azione multipla non valida.');
+                    if($identityId===(int)$user['id']&&$status!=='active')continue; if(empty($context['superadmin_context'])&&$context['role']!=='admin'&&fetch_one($pdo,'SELECT id FROM '.table($config,'memberships').' WHERE tenant_id=? AND identity_id=? AND role IN (\'admin\',\'secretary\')',[$tenant,$identityId]))continue;
+                    $stmt=$pdo->prepare('UPDATE '.table($config,'memberships').' SET status=?,updated_at=? WHERE tenant_id=? AND identity_id=?');$stmt->execute([$status,now(),$tenant,$identityId]);if($stmt->rowCount()>0)$done++;}
+                audit($pdo,$config,$tenant,(int)$user['id'],'memberships_bulk',$bulk.':'.$done);flash($done.' utenti aggiornati in questa scuola.');redirect('?page=people&view=users');}
+            case 'import_users_preview': {
+                require_manage($context);$_SESSION['user_import_preview_tenant']=['tenant_id'=>$tenant,'rows'=>user_import_preview_from_upload(false)];flash('Anteprima importazione utenti pronta.');redirect('?page=people&view=users');}
+            case 'import_users_cancel': require_manage($context);unset($_SESSION['user_import_preview_tenant']);flash('Anteprima importazione annullata.');redirect('?page=people&view=users');
+            case 'import_users_commit': {
+                require_manage($context);if(empty($_POST['confirm']))throw new ValidationException('Conferma necessaria.');
+                $preview=$_SESSION['user_import_preview_tenant']??null;if(!is_array($preview)||(int)($preview['tenant_id']??0)!==$tenant)throw new ValidationException('Anteprima importazione non disponibile per questa scuola.');
+                $created=0;$skipped=0;$pdo->beginTransaction();
+                foreach($preview['rows']??[] as $row){if(!empty($row['errors'])||!empty($row['duplicate'])){$skipped++;continue;}
+                    if(empty($context['superadmin_context'])&&$context['role']!=='admin'&&in_array($row['role'],['admin','secretary'],true)){$skipped++;continue;}
+                    $campusId=0;if(!empty($row['campus_code'])){$campus=fetch_one($pdo,'SELECT id FROM '.table($config,'campuses').' WHERE tenant_id=? AND code=?',[$tenant,$row['campus_code']]);$campusId=(int)($campus['id']??0);require_campus_scope($context,$campusId);}
+                    $identity=fetch_one($pdo,'SELECT id FROM '.table($config,'identities').' WHERE email=?',[$row['email']]);
+                    $type=in_array($row['role'],['admin','secretary','teacher'],true)?'staff':($row['role']==='parent'?'guardian':'student');
+                    $personId=ensure_person($pdo,$config,$tenant,$identity?(int)$identity['id']:null,$row['first_name'],$row['last_name'],$type,$row['email']);
+                    if($identity)execute_sql($pdo,'INSERT INTO '.table($config,'memberships').' (identity_id,tenant_id,campus_id,role,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE status=IF(status=\'active\',status,\'invited\'),updated_at=VALUES(updated_at)',[(int)$identity['id'],$tenant,$campusId,$row['role'],'invited',now(),now()]);
+                    create_invitation($pdo,$config,$tenant,$row['email'],$row['role'],(int)$user['id'],$identity?(int)$identity['id']:null,$personId,null,$campusId);$created++;}
+                $pdo->commit();unset($_SESSION['user_import_preview_tenant']);audit($pdo,$config,$tenant,(int)$user['id'],'users_imported','created='.$created.' skipped='.$skipped);flash('Importazione utenti completata: '.$created.' inviti creati, '.$skipped.' righe saltate.');redirect('?page=people&view=users');}
+            case 'user_reset_link': case 'user_revoke_sessions': {
+                require_manage($context);if(empty($_POST['confirm']))throw new ValidationException('Conferma necessaria.');
+                $identityId=(int)($_POST['identity_id']??0);if(!fetch_one($pdo,'SELECT id FROM '.table($config,'memberships').' WHERE tenant_id=? AND identity_id=?',[$tenant,$identityId]))throw new ValidationException('Utente non presente in questa scuola.'); if(empty($context['superadmin_context'])&&$context['role']!=='admin'&&fetch_one($pdo,'SELECT id FROM '.table($config,'memberships').' WHERE tenant_id=? AND identity_id=? AND role IN (\'admin\',\'secretary\')',[$tenant,$identityId]))throw new ValidationException('Solo l’amministratore può reimpostare o revocare sessioni di amministrazione/segreteria.');
+                if($action==='user_reset_link'){if(is_superadmin($pdo,$config,$identityId)&&empty($context['superadmin_context']))throw new ValidationException('Reset superadmin non consentito.');$_SESSION['reset_link']=create_reset_link($pdo,$config,$identityId,(int)$user['id'],$tenant);flash('Link di reset sicuro generato.');}
+                else{execute_sql($pdo,'UPDATE '.table($config,'identity_sessions').' SET revoked_at=? WHERE identity_id=? AND revoked_at IS NULL',[now(),$identityId]);audit($pdo,$config,$tenant,(int)$user['id'],'user_sessions_revoked','target='.$identityId);flash('Sessioni utente revocate.');}
+                redirect('?page=people&view=users&user_id='.$identityId);}
+            case 'start_impersonation': {
+                if(empty($context['superadmin_context']))throw new ValidationException('Impersonificazione riservata al superadmin.');
+                if(empty($_POST['confirm']))throw new ValidationException('Conferma necessaria.');
+                require_current_password($pdo,$config,(int)$user['id']);
+                $reason=clean_text($_POST['reason']??'',300,'Motivo impersonificazione');if(mb_strlen($reason)<10)throw new ValidationException('Il motivo deve contenere almeno 10 caratteri.');
+                $duration=max(5,min(60,(int)($_POST['duration_minutes']??15)));if(!in_array($duration,[5,15,30,60],true))$duration=15;
+                $membership=fetch_one($pdo,'SELECT m.*,t.status tenant_status,i.name target_name,i.status identity_status FROM '.table($config,'memberships').' m JOIN '.table($config,'tenants').' t ON t.id=m.tenant_id JOIN '.table($config,'identities').' i ON i.id=m.identity_id WHERE m.id=? AND m.tenant_id=?',[(int)($_POST['membership_id']??0),$tenant]);
+                if(!$membership||$membership['status']!=='active'||$membership['tenant_status']!=='active'||($membership['identity_status']??'active')!=='active')throw new ValidationException('Utente, scuola o ruolo non disponibili per impersonificazione.');
+                if((int)$membership['identity_id']===(int)$user['id']||is_superadmin($pdo,$config,(int)$membership['identity_id']))throw new ValidationException('Impersonificazione non consentita per questo account.');
+                $_SESSION['impersonation']=['actor_id'=>(int)$user['id'],'actor_name'=>$user['name'],'target_id'=>(int)$membership['identity_id'],'target_name'=>$membership['target_name'],'tenant_id'=>$tenant,'membership_id'=>(int)$membership['id'],'role'=>$membership['role'],'reason'=>$reason,'started_at'=>time(),'expires_at'=>time()+$duration*60];
+                $_SESSION['membership_id']=(int)$membership['id'];$_SESSION['context_mode']='tenant';unset($_SESSION['superadmin_context'],$_SESSION['platform_tenant_id']);
+                audit($pdo,$config,$tenant,(int)$user['id'],'impersonation_started','target='.(int)$membership['identity_id'].' role='.$membership['role'].' duration='.$duration.' reason='.$reason);
+                session_regenerate_id(true);rotate_csrf();flash('Impersonificazione avviata per '.$duration.' minuti.');redirect('?page=dashboard');}
+            case 'stop_impersonation': {
+                $imp=end_impersonation($pdo,$config,'manual');flash($imp?'Impersonificazione terminata.':'Nessuna impersonificazione attiva.');redirect('?page=platform&view=users'.($imp?'&user_id='.(int)$imp['target_id']:''));}
             default:
                 throw new ValidationException('Azione non riconosciuta.');
         }
@@ -4986,9 +5343,10 @@ if(in_array($route,['webauthn_register_options','webauthn_register_verify','weba
         if(($_SERVER['REQUEST_METHOD']??'GET')!=='POST')throw new ValidationException('Metodo non consentito.');
         if(!hash_equals(csrf_token(),(string)($_SERVER['HTTP_X_CSRF_TOKEN']??''))){http_response_code(419);echo json_encode(['ok'=>false,'error'=>'Sessione scaduta.']);exit;}
         $input=json_decode((string)file_get_contents('php://input'),true);if(!is_array($input))$input=[];
+        if(impersonation_state()&&in_array($route,['webauthn_register_options','webauthn_register_verify','push_subscribe'],true))throw new ValidationException('Operazione account bloccata durante l’impersonificazione.');
         if($route==='webauthn_register_options'){
             if(empty($_SESSION['identity_id'])){http_response_code(401);echo json_encode(['ok'=>false,'error'=>'Accesso richiesto.']);exit;}
-            $identity=fetch_one($pdo,'SELECT id,email,name FROM '.table($config,'identities').' WHERE id=?',[(int)$_SESSION['identity_id']]);if(!$identity)throw new ValidationException('Account non trovato.');
+            $identity=fetch_one($pdo,'SELECT id,email,name,status FROM '.table($config,'identities').' WHERE id=?',[(int)$_SESSION['identity_id']]);if(!$identity)throw new ValidationException('Account non trovato.');
             $existing=fetch_all($pdo,'SELECT credential_id,user_handle FROM '.table($config,'webauthn_credentials').' WHERE identity_id=? AND revoked_at IS NULL',[(int)$identity['id']]);
             $handle=$existing[0]['user_handle']??b64url_encode(random_bytes(32));$_SESSION['webauthn_user_handle']=$handle;
             $challenge=b64url_encode(random_bytes(32));$_SESSION['webauthn_challenge']=$challenge;$_SESSION['webauthn_challenge_at']=time();
@@ -5023,7 +5381,7 @@ if(in_array($route,['webauthn_register_options','webauthn_register_verify','weba
             execute_sql($pdo,'UPDATE '.table($config,'webauthn_credentials').' SET sign_count=?,last_used_at=? WHERE id=?',[(int)$parsed['sign_count'],now(),(int)$credential['id']]);
             unset($_SESSION['webauthn_challenge'],$_SESSION['webauthn_challenge_at']);
             session_regenerate_id(true);rotate_csrf();$_SESSION['identity_id']=(int)$identity['id'];$_SESSION['authenticated_at']=time();$_SESSION['last_activity']=time();$_SESSION['session_record_id']=identity_session_record($pdo,$config,(int)$identity['id']);
-            unset($_SESSION['membership_id'],$_SESSION['platform_tenant_id']);$isSuper=is_superadmin($pdo,$config,(int)$identity['id']);$_SESSION['context_mode']=$isSuper?'platform':'tenant';
+            unset($_SESSION['membership_id'],$_SESSION['platform_tenant_id'],$_SESSION['impersonation'],$_SESSION['superadmin_context']);$isSuper=is_superadmin($pdo,$config,(int)$identity['id']);$_SESSION['context_mode']=$isSuper?'platform':'tenant';
             audit($pdo,$config,null,(int)$identity['id'],'passkey_login','');echo json_encode(['ok'=>true,'redirect'=>$isSuper?'?page=platform':'?page=dashboard']);exit;
         }
         if($route==='push_subscribe'){
@@ -5075,6 +5433,10 @@ try{
     $demoEnabled=setting($pdo,$config,'demo_enabled')==='1'
         && (int)$pdo->query('SELECT COUNT(*) FROM '.table($config,'tenants')." WHERE is_demo=1 AND status='active'")->fetchColumn()>0;
 }catch(Throwable){}
+if((string)($_GET['page']??'')==='reset'){
+    if($_SERVER['REQUEST_METHOD']==='POST'&&($_POST['action']??'')==='reset_password')handle_reset_password($pdo,$config);
+    reset_password_page($pdo,$config);exit;
+}
 if((string)($_GET['page']??'')==='activate'){
     if($_SERVER['REQUEST_METHOD']==='POST'&&($_POST['action']??'')==='activate_invite')handle_activation($pdo,$config);
     activation_page($pdo,$config);exit;
@@ -5117,7 +5479,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'&&($_POST['action']??'')==='login'){
         session_regenerate_id(true); rotate_csrf();
         $_SESSION['identity_id']=(int)$identity['id'];
         $_SESSION['authenticated_at']=time(); $_SESSION['last_activity']=time(); $_SESSION['session_record_id']=identity_session_record($pdo,$config,(int)$identity['id']);
-        unset($_SESSION['membership_id'],$_SESSION['platform_tenant_id']);
+        unset($_SESSION['membership_id'],$_SESSION['platform_tenant_id'],$_SESSION['impersonation'],$_SESSION['superadmin_context']);
         $superadmin=is_superadmin($pdo,$config,(int)$identity['id']);
         $_SESSION['context_mode']=$superadmin?'platform':'tenant';
         audit($pdo,$config,null,(int)$identity['id'],'login','');
@@ -5127,19 +5489,31 @@ if($_SERVER['REQUEST_METHOD']==='POST'&&($_POST['action']??'')==='login'){
     login_page('Email o password non corrette.',$demoEnabled);exit;
 }
 
-$user=current_user($pdo,$config);
-if(!$user){login_page('',$demoEnabled);exit;}
-$superadmin=is_superadmin($pdo,$config,(int)$user['id']);
+$actorUser=current_user($pdo,$config);
+if(!$actorUser){login_page('',$demoEnabled);exit;}
+$actorSuperadmin=is_superadmin($pdo,$config,(int)$actorUser['id']);
+if(impersonation_state()&&impersonation_expired()){end_impersonation($pdo,$config,'expired');flash('Impersonificazione scaduta e terminata automaticamente.','error');redirect('?page=platform&view=users');}
+if(impersonation_state()){
+    $imp=impersonation_state();
+    if(!$actorSuperadmin||(int)$imp['actor_id']!==(int)$actorUser['id']){unset($_SESSION['impersonation']);flash('Sessione di impersonificazione non valida.','error');redirect('?page=platform');}
+    $targetUser=fetch_one($pdo,'SELECT id,email,name,status FROM '.table($config,'identities').' WHERE id=? AND status=\'active\'',[(int)$imp['target_id']]);
+    if(!$targetUser){end_impersonation($pdo,$config,'target_unavailable');flash('Utente impersonato non più disponibile.','error');redirect('?page=platform&view=users');}
+    $user=$targetUser;
+} else $user=$actorUser;
+$superadmin=$actorSuperadmin;
 $memberships=memberships($pdo,$config,(int)$user['id']);
-$context=current_context($memberships);
-$page=(string)($_GET['page']??($superadmin?'platform':'dashboard'));
-$platformMode=$superadmin && (($_SESSION['context_mode']??'')==='platform' || $page==='platform' || !$context);
-if($page==='platform' && !$superadmin){
+$context=null;
+if(impersonation_state()){foreach($memberships as $m)if((int)$m['id']===(int)impersonation_state()['membership_id'])$context=$m; if(!$context){end_impersonation($pdo,$config,'membership_unavailable');flash('Membership impersonata non più disponibile.','error');redirect('?page=platform&view=users');}}
+elseif($actorSuperadmin&&($_SESSION['context_mode']??'')==='superadmin_tenant')$context=superadmin_tenant_context($pdo,$config,$actorUser,true);
+if(!$context&&!impersonation_state())$context=current_context($memberships);
+$page=(string)($_GET['page']??(($actorSuperadmin&&!impersonation_state())?'platform':'dashboard'));
+$platformMode=$actorSuperadmin && !impersonation_state() && (($_SESSION['context_mode']??'')==='platform' || $page==='platform' || !$context);
+if($page==='platform' && (!$actorSuperadmin || impersonation_state())){
     http_response_code(403);
-    layout('Permesso negato','<div class="install-wrap"><section class="card panel"><h2>Area riservata al superadmin</h2><p class="lead">Solo il superadmin può gestire scuole, demo e piattaforma.</p></section></div>',$user,$memberships,$context,false,false);
+    layout('Permesso negato','<div class="install-wrap"><section class="card panel"><h2>Area riservata al superadmin</h2><p class="lead">Solo il superadmin può gestire scuole, demo e piattaforma. Durante l’impersonificazione l’area piattaforma è bloccata.</p></section></div>',$user,$memberships,$context,false,false);
     exit;
 }
-if($platformMode) $_SESSION['context_mode']='platform';
+if($platformMode && ($_SESSION['context_mode']??'')!=='superadmin_tenant') $_SESSION['context_mode']='platform';
 
 opportunistic_maintenance($pdo,$config);
 
@@ -5201,12 +5575,28 @@ if($route==='backup'){
 if($route==='export_students'){
     require_manage($context);
     if(($_SERVER['REQUEST_METHOD']??'GET')!=='POST'){http_response_code(405);header('Allow: POST');exit('Metodo non consentito.');}
-    require_csrf(); audit($pdo,$config,(int)$context['tenant_id'],(int)$user['id'],'students_exported','');
+    require_csrf(); audit($pdo,$config,(int)$context['tenant_id'],(int)$user['id'],'students_exported',''); audit_context_action($pdo,$config,$user,$context,'export_students');
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="jisshi-studenti.csv"');
     $out=fopen('php://output','w');fputcsv($out,['nome','cognome','classe','plesso','anno_scolastico','codice','data_nascita','stato'],';');
     foreach(fetch_all($pdo,'SELECT s.first_name,s.last_name,c.name class_name,cp.name campus_name,y.label year_label,s.code,s.birth_date,s.status FROM '.table($config,'students').' s LEFT JOIN '.table($config,'classes').' c ON c.id=s.class_id AND c.tenant_id=s.tenant_id LEFT JOIN '.table($config,'campuses').' cp ON cp.id=c.campus_id AND cp.tenant_id=c.tenant_id LEFT JOIN '.table($config,'academic_years').' y ON y.id=c.academic_year_id AND y.tenant_id=c.tenant_id WHERE s.tenant_id=? ORDER BY s.last_name,s.first_name',[(int)$context['tenant_id']]) as $row)
         fputcsv($out,array_map('csv_safe',[$row['first_name'],$row['last_name'],$row['class_name'],$row['campus_name'],$row['year_label'],$row['code'],$row['birth_date'],$row['status']]),';');
+    fclose($out);exit;
+}
+
+if($route==='export_users'){
+    if(($_SERVER['REQUEST_METHOD']??'GET')!=='POST'){http_response_code(405);header('Allow: POST');exit('Metodo non consentito.');}
+    require_csrf(); if(impersonation_state()){http_response_code(403);exit('Export utenti bloccato durante l’impersonificazione.');}
+    $global=$platformMode&&$actorSuperadmin; $tenantFilter=$global?(int)($_POST['tenant_id']??0):(int)($context['tenant_id']??0);
+    if(!$global){if(!$context) {http_response_code(403);exit('Export non autorizzato.');} require_manage($context);}
+    $role=(string)($_POST['role']??'');$where='1=1';$params=[];
+    if($tenantFilter){$where.=' AND EXISTS(SELECT 1 FROM '.table($config,'memberships').' mf WHERE mf.identity_id=i.id AND mf.tenant_id=?)';$params[]=$tenantFilter;}
+    if(in_array($role,['admin','secretary','teacher','parent','student'],true)){$where.=' AND EXISTS(SELECT 1 FROM '.table($config,'memberships').' mf WHERE mf.identity_id=i.id AND mf.role=?'.($tenantFilter?' AND mf.tenant_id=?':'').')';$params[]=$role;if($tenantFilter)$params[]=$tenantFilter;}
+    $rows=fetch_all($pdo,'SELECT i.name,i.email,i.status,(SELECT GROUP_CONCAT(DISTINCT CONCAT(t.code,\':\',m.role) ORDER BY t.code,m.role SEPARATOR \'; \') FROM '.table($config,'memberships').' m JOIN '.table($config,'tenants').' t ON t.id=m.tenant_id WHERE m.identity_id=i.id'.($tenantFilter?' AND m.tenant_id='.(int)$tenantFilter:'').') memberships FROM '.table($config,'identities').' i WHERE '.$where.' ORDER BY i.name,i.email LIMIT 5000',$params);
+    audit($pdo,$config,$tenantFilter?:null,(int)$actorUser['id'],'users_exported',(string)count($rows)); audit_context_action($pdo,$config,$actorUser,$context,'export_users');
+    header('Content-Type: text/csv; charset=utf-8');header('Content-Disposition: attachment; filename="jisshi-utenti.csv"');header('Cache-Control: private, no-store');
+    $out=fopen('php://output','w');fputcsv($out,['nome','email','stato_account','scuole_ruoli'],';');
+    foreach($rows as $r)fputcsv($out,array_map('csv_safe',[$r['name'],$r['email'],$r['status'],$r['memberships']]),';');
     fclose($out);exit;
 }
 
@@ -5258,20 +5648,21 @@ if($route==='export_modules'){
 
 if($_SERVER['REQUEST_METHOD']==='POST'){
     $postedAction=(string)($_POST['action']??'');
-    $platformActions=['create_school','update_school','create_tenant_campus','set_tenant_primary_campus','check_app_update','snooze_app_update','set_reference_update_mode','check_reference_updates','update_reference','pause_reference','cancel_reference','retry_reference','update_all_references','pause_all_references','cancel_all_references','apply_reference_update','rollback_reference','install_demo','remove_demo','run_maintenance','set_cron_mode','set_automation','save_integration','test_integration','set_backup_policy','verify_backup','preview_platform_backup','confirm_platform_tenant_restore','preview_tenant_backup','confirm_tenant_backup','restore_backup','import_reference'];
+    $platformActions=['create_school','update_school','create_tenant_campus','set_tenant_primary_campus','check_app_update','snooze_app_update','set_reference_update_mode','check_reference_updates','update_reference','pause_reference','cancel_reference','retry_reference','update_all_references','pause_all_references','cancel_all_references','apply_reference_update','rollback_reference','install_demo','remove_demo','run_maintenance','set_cron_mode','set_automation','save_integration','test_integration','set_backup_policy','verify_backup','preview_platform_backup','confirm_platform_tenant_restore','preview_tenant_backup','confirm_tenant_backup','restore_backup','import_reference','platform_invite_user','user_identity_status','platform_membership_status','user_disable_mfa','user_revoke_passkey','bulk_users','start_impersonation'];
+    if(impersonation_state() && in_array($postedAction,$platformActions,true) && $postedAction!=='stop_impersonation'){http_response_code(403);exit('Azione piattaforma bloccata durante l’impersonificazione.');}
     if(in_array($postedAction,$platformActions,true) || $platformMode){
-        handle_platform_action($pdo,$config,$user);
+        handle_platform_action($pdo,$config,$actorUser);
     }
     if(!$context){
         require_csrf();
-        if($postedAction==='logout') handle_platform_action($pdo,$config,$user);
+        if($postedAction==='logout') handle_platform_action($pdo,$config,$actorUser);
         http_response_code(403); exit('Nessuna scuola attiva collegata al tuo account.');
     }
     handle_action($pdo,$config,$user,$context);
 }
 
 if($platformMode){
-    layout('Piattaforma',platform_page($pdo,$config,$user),$user,$memberships,null,true,true,platform_tenants($pdo,$config));
+    layout('Piattaforma',platform_page($pdo,$config,$actorUser),$actorUser,memberships($pdo,$config,(int)$actorUser['id']),null,true,true,platform_tenants($pdo,$config));
     exit;
 }
 if(!$context){
@@ -5282,6 +5673,7 @@ if(!$context){
     exit;
 }
 
+if(($_SERVER['REQUEST_METHOD']??'GET')==='GET'&&(impersonation_state()||!empty($context['superadmin_context'])))audit_context_action($pdo,$config,$actorUser,$context,'view:'.$page);
 $body=match($page){
     'classes'=>classes_page($pdo,$config,$context),
     'people'=>people_page($pdo,$config,$user,$context),
@@ -5296,4 +5688,5 @@ $body=match($page){
     default=>dashboard_page($pdo,$config,$user,$context),
 };
 $pageTitles=['dashboard'=>'Oggi','classes'=>'Classi e plessi','people'=>'Anagrafiche','lessons'=>'Registro elettronico','grades'=>'Valutazioni','communications'=>'Comunicazioni','colloqui'=>'Colloqui','modules'=>'Gestioni scolastiche','search'=>'Ricerca','security'=>'Sicurezza account','admin'=>'Gestione scuola'];
-layout($pageTitles[$page]??'Oggi',$body,$user,$memberships,$context,false,$superadmin,$superadmin?platform_tenants($pdo,$config):[]);
+layout($pageTitles[$page]??'Oggi',$body,$user,$memberships,$context,false,$superadmin&&!impersonation_state(),($superadmin&&!impersonation_state())?platform_tenants($pdo,$config):[]);
+

@@ -877,3 +877,8 @@ table th{background:#fbfbfd;color:var(--j-muted);font-weight:650}table td,table 
 .completion-panel .progress-track{height:10px;border-radius:999px;background:#e8ecf3;overflow:hidden}
 .completion-panel .progress-track span{display:block;height:100%;background:#2563eb;border-radius:999px}
 @media(prefers-color-scheme:dark){.completion-panel{background:rgba(28,32,42,.72)}}
+.context-banner{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 20px;padding:16px 20px;border:1px solid #cbd8f5;border-radius:16px;background:var(--j-brand-soft);color:var(--j-text);box-shadow:var(--j-shadow)}
+.context-banner strong,.context-banner span{display:block}.context-banner span{color:var(--j-muted);font-size:14px;margin-top:2px}
+.impersonation-banner{border-color:#f3c4c0;background:var(--j-danger-bg)}
+@media(max-width:760px){.context-banner{align-items:stretch;flex-direction:column}.context-banner .btn{width:100%}}
+@media(prefers-color-scheme:dark){.context-banner{border-color:var(--j-line-strong)}.impersonation-banner{background:#3a1714}}
