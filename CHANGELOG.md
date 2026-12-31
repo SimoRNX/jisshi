@@ -2,6 +2,15 @@
 
 Tutte le modifiche rilevanti di Jisshi sono documentate qui e nelle release GitHub.
 
+## 0.4.0
+
+- area Gestioni con moduli tenant per segreteria/fascicoli, scrutini/esami/certificazioni, inclusione PEI/PDP/GLO, comunicazioni, didattica, PCTO/orientamento, servizi, pagamenti/rette, protocollo/documenti, organi collegiali, personale, contabilità/inventario, report/API;
+- workflow e stati specifici, visibilità controllata, ricerca, scadenze, importi, riferimenti e audit;
+- API sola lettura con token hashati e tenant vincolato;
+- MFA TOTP con segreto cifrato e verifica al login;
+- matrice normativa operativa con requisiti verificabili, senza dichiarazioni di conformità o accreditamento;
+- include correzioni fonti ministeriali, archivio backup unico con ripristino selettivo per codice meccanografico e integrazioni predisposte della linea 0.3.1.
+
 ## 0.3.1
 
 ### Fonti ministeriali
