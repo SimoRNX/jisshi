@@ -140,13 +140,15 @@ function schema_sql(array $config): array {
         "CREATE TABLE IF NOT EXISTS {$t('identity_recovery_codes')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, identity_id BIGINT UNSIGNED NOT NULL, code_hash CHAR(64) NOT NULL, created_at DATETIME NOT NULL, used_at DATETIME NULL, UNIQUE KEY uq_recovery_code (identity_id,code_hash), KEY idx_recovery_identity (identity_id,used_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('webauthn_credentials')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, identity_id BIGINT UNSIGNED NOT NULL, credential_id VARCHAR(512) NOT NULL UNIQUE, user_handle VARCHAR(128) NOT NULL, public_key_pem TEXT NOT NULL, algorithm INT NOT NULL, sign_count BIGINT UNSIGNED NOT NULL DEFAULT 0, device_label VARCHAR(120) NOT NULL DEFAULT 'Passkey', created_at DATETIME NOT NULL, last_used_at DATETIME NULL, revoked_at DATETIME NULL, KEY idx_webauthn_identity (identity_id,revoked_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('push_subscriptions')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, identity_id BIGINT UNSIGNED NOT NULL, endpoint_hash CHAR(64) NOT NULL UNIQUE, endpoint TEXT NOT NULL, p256dh VARCHAR(255) NOT NULL, auth VARCHAR(255) NOT NULL, device_label VARCHAR(120) NOT NULL DEFAULT 'Dispositivo', created_at DATETIME NOT NULL, last_seen_at DATETIME NOT NULL, revoked_at DATETIME NULL, KEY idx_push_identity (identity_id,revoked_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS {$t('webhook_subscriptions')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, name VARCHAR(120) NOT NULL, url VARCHAR(1000) NOT NULL, secret_encrypted TEXT NOT NULL, events VARCHAR(255) NOT NULL DEFAULT 'module.status_changed', status VARCHAR(30) NOT NULL DEFAULT 'active', last_delivered_at DATETIME NULL, last_error VARCHAR(255) NULL, created_by BIGINT UNSIGNED NULL, created_at DATETIME NOT NULL, KEY idx_webhook_tenant (tenant_id,status)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS {$t('backup_runs')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NULL, scope VARCHAR(30) NOT NULL, action VARCHAR(40) NOT NULL, status VARCHAR(30) NOT NULL DEFAULT 'completed', checksum CHAR(64) NULL, counts_json TEXT NULL, encrypted TINYINT(1) NOT NULL DEFAULT 0, actor_id BIGINT UNSIGNED NULL, created_at DATETIME NOT NULL, KEY idx_backup_run (scope,action,created_at), KEY idx_backup_run_tenant (tenant_id,created_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('audit')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NULL, identity_id BIGINT UNSIGNED NULL, action VARCHAR(120) NOT NULL, details TEXT NULL, created_at DATETIME NOT NULL, KEY idx_audit_tenant (tenant_id, created_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
     ];
 }
 
 function create_schema(PDO $pdo, array $config): void {
     foreach (schema_sql($config) as $sql) $pdo->exec($sql);
-    foreach ([['module_records','campus_id','BIGINT UNSIGNED NULL'],['module_records','subject_id','BIGINT UNSIGNED NULL'],['module_records','person_id','BIGINT UNSIGNED NULL'],['module_records','starts_at','DATETIME NULL'],['module_records','ends_at','DATETIME NULL'],['module_records','quantity','DECIMAL(12,2) NULL'],['module_records','unit','VARCHAR(40) NULL'],['module_records','retention_until','DATE NULL']] as [$tn,$col,$def]) if(!column_exists($pdo,$config,$tn,$col)) $pdo->exec('ALTER TABLE '.table($config,$tn).' ADD COLUMN `'.$col.'` '.$def);
+    foreach ([['module_records','campus_id','BIGINT UNSIGNED NULL'],['module_records','subject_id','BIGINT UNSIGNED NULL'],['module_records','person_id','BIGINT UNSIGNED NULL'],['module_records','starts_at','DATETIME NULL'],['module_records','ends_at','DATETIME NULL'],['module_records','quantity','DECIMAL(12,2) NULL'],['module_records','unit','VARCHAR(40) NULL'],['module_records','retention_until','DATE NULL'],['api_tokens','expires_at','DATETIME NULL'],['api_tokens','request_count','INT NOT NULL DEFAULT 0'],['api_tokens','window_started_at','DATETIME NULL'],['api_tokens','rate_limit_per_minute','INT NOT NULL DEFAULT 120']] as [$tn,$col,$def]) if(!column_exists($pdo,$config,$tn,$col)) $pdo->exec('ALTER TABLE '.table($config,$tn).' ADD COLUMN `'.$col.'` '.$def);
     migrate_schema($pdo, $config);
 }
 
@@ -676,6 +678,7 @@ function layout(string $title, string $body, ?array $user = null, ?array $member
             ]
             : [
                 'dashboard' => ['Oggi', 'house', '?page=dashboard'],
+                'search' => ['Cerca', 'search', '?page=search'],
                 'lessons' => ['Registro', 'journal-text', '?page=lessons'],
                 'classes' => ['Classi e plessi', 'building', '?page=classes'],
                 'people' => ['Anagrafiche', 'people', '?page=people'],
@@ -987,6 +990,128 @@ function app_update_banner(PDO $pdo,array $config): string {
       .'<form method="post">'.csrf_field().'<input type="hidden" name="action" value="snooze_app_update"><button class="btn secondary" type="submit">Ricorda più tardi</button></form></div></section>';
 }
 
+
+function enqueue_job(PDO $pdo,array $config,string $type,array $payload,int $delaySeconds=0): int {
+    execute_sql($pdo,'INSERT INTO '.table($config,'jobs').' (type,payload,run_at,status,created_at) VALUES (?,?,?,?,?)',[$type,json_encode($payload,JSON_UNESCAPED_UNICODE),date('Y-m-d H:i:s',time()+max(0,$delaySeconds)),'pending',now()]);
+    return (int)$pdo->lastInsertId();
+}
+function secret_encrypt(array $config,string $plain): string {
+    $iv=random_bytes(12);$tag='';$cipher=openssl_encrypt($plain,'aes-256-gcm',integration_crypt_key($config),OPENSSL_RAW_DATA,$iv,$tag);
+    if($cipher===false)throw new ValidationException('Cifratura segreto non riuscita.');
+    return json_encode(['iv'=>base64_encode($iv),'tag'=>base64_encode($tag),'ciphertext'=>base64_encode($cipher)]);
+}
+function secret_decrypt(array $config,string $encoded): ?string {
+    $data=json_decode($encoded,true);if(!is_array($data)||empty($data['ciphertext']))return null;
+    $plain=openssl_decrypt(base64_decode((string)$data['ciphertext']),'aes-256-gcm',integration_crypt_key($config),OPENSSL_RAW_DATA,base64_decode((string)($data['iv']??'')),base64_decode((string)($data['tag']??'')));
+    return $plain===false?null:$plain;
+}
+function api_authenticate(PDO $pdo,array $config,string $requiredScope): array {
+    header('Content-Type: application/json; charset=utf-8');header('Cache-Control: private, no-store');
+    $auth=(string)($_SERVER['HTTP_AUTHORIZATION']??'');$raw=str_starts_with($auth,'Bearer ')?trim(substr($auth,7)):'';
+    $token=$raw!==''?fetch_one($pdo,'SELECT * FROM '.table($config,'api_tokens').' WHERE token_hash=? AND status="active"',[hash('sha256',$raw)]):null;
+    if(!$token){http_response_code(401);echo json_encode(['ok'=>false,'error'=>'unauthorized']);exit;}
+    if(!empty($token['expires_at'])&&strtotime((string)$token['expires_at'])<time()){http_response_code(401);echo json_encode(['ok'=>false,'error'=>'token_expired']);exit;}
+    $scopes=array_filter(array_map('trim',explode(',',(string)$token['scopes'])));
+    if(!in_array($requiredScope,$scopes,true)){http_response_code(403);echo json_encode(['ok'=>false,'error'=>'insufficient_scope','required_scope'=>$requiredScope]);exit;}
+    $limit=max(1,min(1000,(int)($token['rate_limit_per_minute']??120)));$window=$token['window_started_at']??null;$count=(int)($token['request_count']??0);
+    if(!$window||strtotime((string)$window)<time()-60){$window=now();$count=1;}else $count++;
+    if($count>$limit){header('Retry-After: 60');http_response_code(429);echo json_encode(['ok'=>false,'error'=>'rate_limited']);exit;}
+    execute_sql($pdo,'UPDATE '.table($config,'api_tokens').' SET last_used_at=?,request_count=?,window_started_at=? WHERE id=?',[now(),$count,$window,(int)$token['id']]);
+    header('X-RateLimit-Limit: '.$limit);header('X-RateLimit-Remaining: '.max(0,$limit-$count));
+    return $token;
+}
+function validate_webhook_url(string $url,bool $resolve=false): string {
+    $url=trim($url);$parts=parse_url($url);
+    if(!$parts||($parts['scheme']??'')!=='https'||empty($parts['host'])||isset($parts['user'])||isset($parts['pass']))throw new ValidationException('URL webhook non valido: usare HTTPS senza credenziali.');
+    $host=strtolower((string)$parts['host']);
+    if(in_array($host,['localhost','localhost.localdomain'],true)||str_ends_with($host,'.local')||str_ends_with($host,'.internal'))throw new ValidationException('URL webhook verso rete interna non consentito.');
+    $ips=[];
+    if(filter_var($host,FILTER_VALIDATE_IP))$ips=[$host];
+    elseif($resolve){$ips=gethostbynamel($host)?:[];foreach((dns_get_record($host,DNS_AAAA)?:[]) as $r)if(!empty($r['ipv6']))$ips[]=$r['ipv6'];if(!$ips)throw new ValidationException('Host webhook non risolvibile.');}
+    foreach($ips as $ip)if(!filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_NO_PRIV_RANGE|FILTER_FLAG_NO_RES_RANGE))throw new ValidationException('URL webhook verso indirizzo privato o riservato non consentito.');
+    if(strlen($url)>1000)throw new ValidationException('URL webhook troppo lungo.');
+    return $url;
+}
+function webhook_queue_event(PDO $pdo,array $config,int $tenantId,string $event,array $data): int {
+    $queued=0;
+    try{$subs=fetch_all($pdo,'SELECT * FROM '.table($config,'webhook_subscriptions').' WHERE tenant_id=? AND status="active"',[$tenantId]);}catch(Throwable){return 0;}
+    foreach($subs as $sub){
+        $events=array_filter(array_map('trim',explode(',',(string)$sub['events'])));
+        if(!in_array($event,$events,true)&&!in_array('*',$events,true))continue;
+        $payload=['subscription_id'=>(int)$sub['id'],'tenant_id'=>$tenantId,'event'=>$event,'delivery_id'=>bin2hex(random_bytes(16)),'occurred_at'=>now(),'data'=>$data];
+        enqueue_job($pdo,$config,'webhook_delivery',$payload);$queued++;
+    }
+    return $queued;
+}
+function webhook_process_delivery(PDO $pdo,array $config,array $payload): void {
+    $sub=fetch_one($pdo,'SELECT * FROM '.table($config,'webhook_subscriptions').' WHERE id=? AND tenant_id=? AND status="active"',[(int)($payload['subscription_id']??0),(int)($payload['tenant_id']??0)]);
+    if(!$sub)throw new ValidationException('Sottoscrizione webhook non attiva.');
+    $url=validate_webhook_url((string)$sub['url'],true);$secret=secret_decrypt($config,(string)$sub['secret_encrypted']);
+    if(!$secret)throw new ValidationException('Segreto webhook non disponibile.');
+    $body=json_encode(['event'=>$payload['event']??'','delivery_id'=>$payload['delivery_id']??'','occurred_at'=>$payload['occurred_at']??now(),'tenant_id'=>(int)$sub['tenant_id'],'data'=>$payload['data']??[]],JSON_UNESCAPED_UNICODE);
+    $headers=['Content-Type: application/json','X-Jisshi-Event: '.($payload['event']??''),'X-Jisshi-Delivery: '.($payload['delivery_id']??''),'X-Jisshi-Signature: sha256='.hash_hmac('sha256',$body,$secret)];
+    $status=0;
+    if(function_exists('curl_init')){
+        $ch=curl_init($url);curl_setopt_array($ch,[CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>$body,CURLOPT_HTTPHEADER=>$headers,CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>10,CURLOPT_CONNECTTIMEOUT=>5,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS]);
+        curl_exec($ch);$status=(int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE);$error=curl_error($ch);curl_close($ch);
+        if($status<200||$status>=300)throw new ValidationException('Webhook HTTP '.($status?:0).($error?' '.$error:''));
+    }else{
+        $context=stream_context_create(['http'=>['method'=>'POST','header'=>implode("\r\n",$headers),'content'=>$body,'timeout'=>10,'ignore_errors'=>true,'follow_location'=>0],'ssl'=>['verify_peer'=>true,'verify_peer_name'=>true]]);
+        $result=@file_get_contents($url,false,$context);$line=$http_response_header[0]??'';if(preg_match('/\s(\d{3})\s/',$line,$m))$status=(int)$m[1];
+        if($result===false||$status<200||$status>=300)throw new ValidationException('Webhook HTTP '.($status?:0));
+    }
+    execute_sql($pdo,'UPDATE '.table($config,'webhook_subscriptions').' SET last_delivered_at=?,last_error=NULL WHERE id=?',[now(),(int)$sub['id']]);
+    audit($pdo,$config,(int)$sub['tenant_id'],null,'webhook_delivered',(string)($payload['event']??''));
+}
+function backup_run_record(PDO $pdo,array $config,?int $tenantId,string $scope,string $action,array $payload,?int $actorId,bool $encrypted=false,string $status='completed'): void {
+    try{execute_sql($pdo,'INSERT INTO '.table($config,'backup_runs').' (tenant_id,scope,action,status,checksum,counts_json,encrypted,actor_id,created_at) VALUES (?,?,?,?,?,?,?,?,?)',[$tenantId,$scope,$action,$status,$payload['checksum']??null,json_encode($payload['counts']??[],JSON_UNESCAPED_UNICODE),$encrypted?1:0,$actorId,now()]);}catch(Throwable){}
+}
+function backup_policy(PDO $pdo,array $config): array {
+    return ['retention_days'=>max(1,min(3650,(int)(setting($pdo,$config,'backup_retention_days')?:30))),'rpo_hours'=>max(1,min(720,(int)(setting($pdo,$config,'backup_rpo_hours')?:24))),'rto_hours'=>max(1,min(720,(int)(setting($pdo,$config,'backup_rto_hours')?:8))),'verify_frequency_days'=>max(1,min(365,(int)(setting($pdo,$config,'backup_verify_frequency_days')?:30)))];
+}
+function report_aggregates(PDO $pdo,array $config,int $tenantId): array {
+    return fetch_all($pdo,'SELECT module,status,COUNT(*) records,COALESCE(SUM(amount_cents),0) amount_cents,MIN(due_date) next_due FROM '.table($config,'module_records').' WHERE tenant_id=? GROUP BY module,status ORDER BY module,status',[$tenantId]);
+}
+function like_escape(string $value): string { return str_replace(['\\','%','_'],['\\\\','\\%','\\_'],$value); }
+function search_page(PDO $pdo,array $config,array $user,array $context): string {
+    $tenant=(int)$context['tenant_id'];$q=trim((string)($_GET['q']??''));$body=page_header($context,'Ricerca','Solo risultati visibili nella scuola e con il ruolo attivo');
+    $body.='<section class="section"><form method="get" class="toolbar" role="search"><input type="hidden" name="page" value="search"><label class="toolbar-search">Cerca studenti, classi, persone, gestioni e comunicazioni<input name="q" value="'.h($q).'" minlength="2" required autofocus></label><button class="btn primary">Cerca</button></form>';
+    if(mb_strlen($q)<2)return $body.'<p class="muted">Inserisci almeno due caratteri.</p></section>';
+    $like='%'.like_escape(normalize_search($q)).'%';$visibleStudents=visible_student_ids($pdo,$config,$user,$context);$visibleClasses=visible_class_ids($pdo,$config,$user,$context);
+    $groups=[];
+    $students=fetch_all($pdo,'SELECT id,first_name,last_name,class_id,status FROM '.table($config,'students').' WHERE tenant_id=? AND search_name LIKE ? ORDER BY last_name,first_name LIMIT 50',[$tenant,$like]);
+    if($visibleStudents!==null)$students=array_values(array_filter($students,fn($r)=>in_array((int)$r['id'],$visibleStudents,true)));
+    foreach($students as $r)$groups['Studenti'][]=['label'=>$r['last_name'].' '.$r['first_name'],'meta'=>status_label((string)$r['status']),'href'=>'?page=people&view=students&q='.urlencode($q)];
+    $classes=fetch_all($pdo,'SELECT id,name,level,status FROM '.table($config,'classes').' WHERE tenant_id=? AND search_name LIKE ? ORDER BY name LIMIT 50',[$tenant,$like]);
+    if($visibleClasses!==null)$classes=array_values(array_filter($classes,fn($r)=>in_array((int)$r['id'],$visibleClasses,true)));
+    foreach($classes as $r)$groups['Classi'][]=['label'=>$r['name'],'meta'=>trim((string)$r['level'].' · '.status_label((string)$r['status'])),'href'=>'?page=classes&q='.urlencode($q)];
+    if(can_manage($context)||is_teacher($context)){
+        $people=fetch_all($pdo,'SELECT id,first_name,last_name,person_type,status FROM '.table($config,'people').' WHERE tenant_id=? AND search_name LIKE ? ORDER BY last_name,first_name LIMIT 50',[$tenant,$like]);
+        foreach($people as $r)$groups['Persone'][]=['label'=>$r['last_name'].' '.$r['first_name'],'meta'=>trim((string)$r['person_type'].' · '.status_label((string)$r['status'])),'href'=>'?page=people&q='.urlencode($q)];
+    }
+    $records=fetch_all($pdo,'SELECT * FROM '.table($config,'module_records').' WHERE tenant_id=? AND search_name LIKE ? ORDER BY updated_at DESC,created_at DESC LIMIT 100',[$tenant,$like]);
+    foreach($records as $r)if(module_can_view($pdo,$config,$user,$context,$r))$groups['Gestioni'][]=['label'=>$r['title'],'meta'=>(module_definitions()[$r['module']]['name']??$r['module']).' · '.module_status_label((string)$r['status']),'href'=>'?page=modules&module='.urlencode((string)$r['module']).'&record_id='.(int)$r['id']];
+    $comms=fetch_all($pdo,'SELECT * FROM '.table($config,'communications').' WHERE tenant_id=? AND (LOWER(title) LIKE ? OR LOWER(body) LIKE ?) ORDER BY created_at DESC LIMIT 50',[$tenant,'%'.like_escape(mb_strtolower($q)).'%','%'.like_escape(mb_strtolower($q)).'%']);
+    if($visibleClasses!==null)$comms=array_values(array_filter($comms,fn($c)=>empty($c['class_id'])||in_array((int)$c['class_id'],$visibleClasses,true)));
+    foreach($comms as $r)$groups['Comunicazioni'][]=['label'=>$r['title'],'meta'=>date('d/m/Y',strtotime((string)$r['created_at'])),'href'=>'?page=communications'];
+    if(!$groups)$body.='<p class="muted">Nessun risultato visibile per questa ricerca.</p>';
+    foreach($groups as $label=>$items){$body.='<h2>'.h($label).'</h2><div class="list">';foreach(array_slice($items,0,25) as $item)$body.='<div class="row"><div><strong>'.h($item['label']).'</strong><br><span class="muted">'.h($item['meta']).'</span></div><a class="btn secondary" href="'.h($item['href']).'">Apri</a></div>';$body.='</div>';}
+    return $body.'</section>';
+}
+function security_posture_html(PDO $pdo,array $config): string {
+    $extensions=['pdo_mysql','mbstring','openssl','json','fileinfo','zip','curl'];$ext=[];foreach($extensions as $e)$ext[]=$e.': '.(extension_loaded($e)?'presente':'assente');
+    $storage=JISSHI_ROOT.'/jisshi-storage';$lastRun=null;try{$lastRun=fetch_one($pdo,'SELECT * FROM '.table($config,'backup_runs').' ORDER BY created_at DESC,id DESC LIMIT 1');}catch(Throwable){}
+    $mfa=0;$passkeys=0;try{$mfa=(int)(fetch_one($pdo,'SELECT COUNT(*) c FROM '.table($config,'identity_mfa').' WHERE enabled=1')['c']??0);$passkeys=(int)(fetch_one($pdo,'SELECT COUNT(*) c FROM '.table($config,'webauthn_credentials').' WHERE revoked_at IS NULL')['c']??0);}catch(Throwable){}
+    $policy=backup_policy($pdo,$config);
+    return '<h3>Postura di sicurezza e hosting</h3><p class="muted">Controlli tecnici osservabili dall’applicazione. Penetration test indipendente, prove su hosting reali, qualificazione cloud e certificazioni organizzative richiedono evidenze esterne e non sono dichiarate da questa schermata.</p><dl class="detail-grid">'
+      .'<div><dt>PHP</dt><dd>'.h(PHP_VERSION).'</dd></div><div><dt>HTTPS richiesta corrente</dt><dd>'.(is_https()?'Sì':'No — usare HTTPS per dati reali').'</dd></div>'
+      .'<div><dt>Estensioni</dt><dd>'.h(implode(' · ',$ext)).'</dd></div><div><dt>Storage protetto</dt><dd>'.(is_dir($storage)&&is_writable($storage)?'Presente e scrivibile':'Da verificare').'</dd></div>'
+      .'<div><dt>Manutenzione</dt><dd>'.h((setting($pdo,$config,'cron_mode')?:($config['cron_mode']??'none')).' · ultima ' .(setting($pdo,$config,'last_maintenance')?:'mai')).'</dd></div>'
+      .'<div><dt>Identità rafforzata</dt><dd>MFA TOTP: '.$mfa.' · Passkey attive: '.$passkeys.'</dd></div>'
+      .'<div><dt>Librerie locali</dt><dd>Bootstrap 5.3.9 · Bootstrap Icons 1.13.2 · nessuna CDN</dd></div>'
+      .'<div><dt>Backup / DR</dt><dd>Retention '.$policy['retention_days'].' giorni · RPO obiettivo '.$policy['rpo_hours'].' h · RTO obiettivo '.$policy['rto_hours'].' h · verifica ogni '.$policy['verify_frequency_days'].' giorni<br>Ultima operazione: '.h($lastRun?($lastRun['scope'].' '.$lastRun['action'].' · '.$lastRun['created_at']):'nessuna registrata').'</dd></div></dl>';
+}
+
 function process_jobs(PDO $pdo, array $config, int $limit = 20, int $budgetSeconds = 20, bool $viaCron = false): array {
     try{nightly_automation($pdo,$config,$viaCron);}catch(Throwable){}
     try{reference_schedule_check($pdo,$config);app_update_schedule($pdo,$config);}catch(Throwable){}
@@ -1000,7 +1125,7 @@ function process_jobs(PDO $pdo, array $config, int $limit = 20, int $budgetSecon
         $lock->execute([date('Y-m-d H:i:s', time() + 120), $job['id'], now()]);
         if ($lock->rowCount() === 0) continue;
         try {
-            if(($job['type']??'')==='reference_check')reference_check_updates($pdo,$config,null,false); if(($job['type']??'')==='reference_process'){$payload=json_decode((string)($job['payload']??'{}'),true);$meta=reference_process_loop($pdo,$config,(string)($payload['code']??''),null,12);if(($meta['phase']??'')==='ready'&&reference_update_mode($pdo,$config)==='auto')reference_apply_staged($pdo,$config,(string)$payload['code'],null);} if(($job['type']??'')==='reference_update_all')reference_update_all_loop($pdo,$config,null,12); if(($job['type']??'')==='app_update_check'){if(automation_settings($pdo,$config)['app_update_policy']!=='off')app_update_check($pdo,$config,null);} if(($job['type']??'')==='integration_delivery'){ $payload=json_decode((string)($job['payload']??'{}'),true); integration_process_delivery($pdo,$config,is_array($payload)?$payload:[]); }
+            if(($job['type']??'')==='reference_check')reference_check_updates($pdo,$config,null,false); if(($job['type']??'')==='reference_process'){$payload=json_decode((string)($job['payload']??'{}'),true);$meta=reference_process_loop($pdo,$config,(string)($payload['code']??''),null,12);if(($meta['phase']??'')==='ready'&&reference_update_mode($pdo,$config)==='auto')reference_apply_staged($pdo,$config,(string)$payload['code'],null);} if(($job['type']??'')==='reference_update_all')reference_update_all_loop($pdo,$config,null,12); if(($job['type']??'')==='app_update_check'){if(automation_settings($pdo,$config)['app_update_policy']!=='off')app_update_check($pdo,$config,null);} if(($job['type']??'')==='webhook_delivery'){ $payload=json_decode((string)($job['payload']??'{}'),true); webhook_process_delivery($pdo,$config,is_array($payload)?$payload:[]); } if(($job['type']??'')==='integration_delivery'){ $payload=json_decode((string)($job['payload']??'{}'),true); integration_process_delivery($pdo,$config,is_array($payload)?$payload:[]); }
             $done = $pdo->prepare('UPDATE ' . table($config, 'jobs') . ' SET status="done", locked_until=NULL, last_error=NULL WHERE id=?');
             $done->execute([$job['id']]);
             $processed++;
@@ -1038,7 +1163,7 @@ function execute_sql(PDO $pdo, string $sql, array $params = []): void {
 }
 
 function page_header(array $context, string $title, string $subtitle = ''): string {
-    return flash_html() . '<header class="page-heading"><div class="eyebrow">'.h($context['tenant_name']).'</div><h1>'.h($title).'</h1>'
+    return flash_html() . '<header class="page-heading"><nav class="breadcrumb" aria-label="Percorso"><a href="?page=dashboard">Oggi</a> <span aria-hidden="true">/</span> <span aria-current="page">'.h($title).'</span></nav><div class="eyebrow">'.h($context['tenant_name']).'</div><h1>'.h($title).'</h1>'
         . '<p class="context-line">'.h(role_label($context['role'])) . ($subtitle ? ' · '.h($subtitle) : '') . '</p></header>';
 }
 
@@ -1992,6 +2117,12 @@ function dashboard_page(PDO $pdo, array $config, array $user, array $context): s
     }
     $body .= '</div>';
     if(can_manage($context)){$qc=registry_counts($pdo,$config,$tenant);$body.='<section class="section"><div class="section-heading"><div><h2>Da completare</h2><p>Controlli anagrafici prioritari per la segreteria.</p></div><a class="btn secondary" href="?page=admin&view=quality">Qualità dati</a></div><div class="quality-grid"><a class="quality-card" href="?page=people&view=students&quality=without_class"><strong>'.$qc['students_without_class'].'</strong><span>Studenti senza classe</span></a><a class="quality-card" href="?page=people&view=students&quality=without_guardian"><strong>'.$qc['students_without_guardian'].'</strong><span>Studenti senza tutore</span></a><a class="quality-card" href="?page=people&view=access"><strong>'.$qc['pending_invites'].'</strong><span>Inviti in attesa</span></a><a class="quality-card" href="?page=admin&view=quality"><strong>'.$qc['possible_duplicates'].'</strong><span>Possibili duplicati</span></a></div></section>';}
+    $deadlines=fetch_all($pdo,'SELECT * FROM '.table($config,'module_records').' WHERE tenant_id=? AND due_date IS NOT NULL AND due_date<=DATE_ADD(CURDATE(),INTERVAL 30 DAY) AND status NOT IN ("completed","archived","cancelled","paid","closed") ORDER BY due_date,module LIMIT 100',[$tenant]);
+    $deadlines=array_values(array_filter($deadlines,fn($r)=>module_can_view($pdo,$config,$user,$context,$r)));
+    $body.='<section class="section"><h2>Scadenze e attività</h2>';
+    if(!$deadlines)$body.=empty_state('Nessuna scadenza imminente','Le attività con scadenza entro 30 giorni compariranno qui.');
+    foreach(array_slice($deadlines,0,10) as $r)$body.='<div class="row"><div><strong>'.h($r['title']).'</strong><br><span class="muted">'.h((module_definitions()[$r['module']]['name']??$r['module']).' · '.module_status_label((string)$r['status']).' · scadenza '.date('d/m/Y',strtotime((string)$r['due_date']))).'</span></div><a class="btn secondary" href="?page=modules&module='.h($r['module']).'&record_id='.(int)$r['id'].'">Apri</a></div>';
+    $body.='</section>';
     $comms = fetch_all($pdo, 'SELECT * FROM '.table($config,'communications').' WHERE tenant_id=? ORDER BY created_at DESC LIMIT 20', [$tenant]);
     if($visibleClasses!==null)$comms=array_slice(array_values(array_filter($comms,fn($c)=>empty($c['class_id'])||in_array((int)$c['class_id'],$visibleClasses,true))),0,3);
     $body .= '<section class="section"><h2>Ultime comunicazioni</h2>';
@@ -2688,7 +2819,19 @@ function modules_page(PDO $pdo,array $config,array $user,array $context): string
   $body.='<details><summary><strong>Nuovo record</strong></summary><form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="create_module_record"><input type="hidden" name="module" value="'.h($module).'"><label>Tipo<select name="record_type">'.$types.'</select></label><label>Titolo<input name="title" required maxlength="220"></label><label>Visibilità<select name="visibility"><option value="staff">Personale autorizzato</option><option value="published">Pubblicato a destinatari</option><option value="restricted"'.($module==='inclusione'?' selected':'').'>Riservato</option></select></label><label>Studente<select name="student_id">'.module_select_options($pdo,$config,'students',$tenant,"CONCAT(last_name,' ',first_name)",'Nessuno').'</select></label><label>Classe<select name="class_id">'.module_select_options($pdo,$config,'classes',$tenant,'name','Nessuna').'</select></label><label>Plesso<select name="campus_id">'.module_select_options($pdo,$config,'campuses',$tenant,'name','Nessuno').'</select></label><label>Materia<select name="subject_id">'.module_select_options($pdo,$config,'subjects',$tenant,'name','Nessuna').'</select></label><label>Inizio<input type="datetime-local" name="starts_at"></label><label>Fine<input type="datetime-local" name="ends_at"></label><label>Scadenza<input type="date" name="due_date"></label><label>Importo euro<input type="number" step="0.01" min="0" name="amount"></label><label>Quantità<input type="number" step="0.01" min="0" name="quantity"></label><label>Unità<input name="unit" maxlength="40" placeholder="ore, copie, pasti"></label><label>Riferimento<input name="reference_code" maxlength="120"></label><label>Conservazione fino a<input type="date" name="retention_until"></label>';
   foreach(module_field_definitions($module) as $field){[$key,$label,$type]=$field;if($type==='select'){$opts='';foreach($field[3] as $o)$opts.='<option value="'.h($o).'">'.h(ucfirst(str_replace('_',' ',$o))).'</option>';$body.='<label>'.h($label).'<select name="meta_'.h($key).'"><option value="">—</option>'.$opts.'</select></label>';}elseif($type==='textarea')$body.='<label>'.h($label).'<textarea name="meta_'.h($key).'" rows="3"></textarea></label>';else $body.='<label>'.h($label).'<input type="'.h($type).'" name="meta_'.h($key).'"></label>';}
   $body.='<label>Dettagli<textarea name="details" rows="3"></textarea></label></div><div class="actions"><span class="muted">Inserire solo dati necessari; per inclusione e salute usare codici e misure, non diagnosi non necessarie.</span><button class="btn primary">Crea record in bozza</button></div></form></details>';}
- if($module==='report'&&$can)$body.='<form method="post" class="inline-form mt-4">'.csrf_field().'<input type="hidden" name="action" value="create_api_token"><label>Nome token API<input name="name" value="Reportistica"></label><label>Scope<select name="scopes"><option value="read">Lettura gestioni</option><option value="read,reports">Lettura e report aggregati</option></select></label><button class="btn secondary">Crea token API sola lettura</button></form><p class="muted">Endpoint: <code>?route=api_modules</code> con header Authorization Bearer. Export CSV gestioni: <code>?route=export_modules</code>.</p>';
+ if($module==='report'&&$can){
+  $aggregates=report_aggregates($pdo,$config,$tenant);$body.='<h3>Report aggregati</h3>';
+  if(!$aggregates)$body.='<p class="muted">Nessun record gestionale da aggregare.</p>';
+  else{$body.='<div class="table-wrap"><table><thead><tr><th scope="col">Area</th><th scope="col">Stato</th><th scope="col">Record</th><th scope="col">Importo</th><th scope="col">Scadenza più vicina</th></tr></thead><tbody>';foreach($aggregates as $a)$body.='<tr><td>'.h($defs[$a['module']]['name']??$a['module']).'</td><td>'.h(module_status_label((string)$a['status'])).'</td><td>'.(int)$a['records'].'</td><td>'.number_format(((int)$a['amount_cents'])/100,2,',','.').' €</td><td>'.h($a['next_due']?:'—').'</td></tr>';$body.='</tbody></table></div>';}
+  $body.='<h3>API sola lettura</h3><p class="muted">Contratto OpenAPI: <code>?route=api_openapi</code> · Gestioni: <code>?route=api_v1_modules</code> · Report: <code>?route=api_v1_reports</code> · Compatibilità: <code>?route=api_modules</code>. Autenticazione Bearer, scope, scadenza e limite richieste per token.</p>'
+   .'<form method="post" class="inline-form mt-4">'.csrf_field().'<input type="hidden" name="action" value="create_api_token"><label>Nome token API<input name="name" value="Reportistica"></label><label>Scope<select name="scopes"><option value="read">Lettura gestioni</option><option value="read,reports">Lettura e report aggregati</option><option value="reports">Solo report aggregati</option></select></label><label>Scadenza giorni<input name="expires_days" type="number" min="1" max="365" value="90"></label><label>Richieste/minuto<input name="rate_limit" type="number" min="1" max="1000" value="120"></label><button class="btn secondary">Crea token API sola lettura</button></form>';
+  $tokens=fetch_all($pdo,'SELECT * FROM '.table($config,'api_tokens').' WHERE tenant_id=? ORDER BY created_at DESC,id DESC LIMIT 50',[$tenant]);
+  if($tokens){$body.='<div class="table-wrap"><table><thead><tr><th scope="col">Token</th><th scope="col">Scope</th><th scope="col">Scadenza</th><th scope="col">Ultimo uso</th><th scope="col">Stato</th><th scope="col">Azioni</th></tr></thead><tbody>';foreach($tokens as $t)$body.='<tr><td><strong>'.h($t['name']).'</strong><br><span class="muted">'.(int)($t['rate_limit_per_minute']??120).' richieste/minuto</span></td><td>'.h($t['scopes']).'</td><td>'.h($t['expires_at']?:'—').'</td><td>'.h($t['last_used_at']?:'mai').'</td><td>'.status_badge((string)$t['status']).'</td><td>'.($t['status']==='active'?'<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="revoke_api_token"><input type="hidden" name="token_id" value="'.(int)$t['id'].'"><button class="btn secondary">Revoca</button></form>':'—').'</td></tr>';$body.='</tbody></table></div>';}
+  $body.='<h3>Webhook firmati</h3><p class="muted">Eventi minimi senza titoli o dettagli sensibili. Consegna HTTPS in coda con retry, firma HMAC SHA-256 in <code>X-Jisshi-Signature</code> e protezione da indirizzi interni.</p>'
+   .'<form method="post" class="inline-form mt-4">'.csrf_field().'<input type="hidden" name="action" value="create_webhook"><label>Nome webhook<input name="name" value="Integrazione"></label><label>URL HTTPS<input name="url" type="url" required placeholder="https://example.org/jisshi"></label><button class="btn secondary">Crea webhook</button></form>';
+  $hooks=fetch_all($pdo,'SELECT * FROM '.table($config,'webhook_subscriptions').' WHERE tenant_id=? ORDER BY created_at DESC,id DESC LIMIT 50',[$tenant]);
+  if($hooks){$body.='<div class="table-wrap"><table><thead><tr><th scope="col">Webhook</th><th scope="col">Eventi</th><th scope="col">Ultima consegna</th><th scope="col">Stato</th><th scope="col">Azioni</th></tr></thead><tbody>';foreach($hooks as $w)$body.='<tr><td><strong>'.h($w['name']).'</strong><br><span class="muted">'.h($w['url']).'</span></td><td>'.h($w['events']).'</td><td>'.h($w['last_delivered_at']?:'mai').($w['last_error']?'<br><span class="muted">'.h($w['last_error']).'</span>':'').'</td><td>'.status_badge((string)$w['status']).'</td><td>'.($w['status']==='active'?'<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="revoke_webhook"><input type="hidden" name="webhook_id" value="'.(int)$w['id'].'"><button class="btn secondary">Revoca</button></form>':'—').'</td></tr>';$body.='</tbody></table></div>';}
+ }
  $q=trim((string)($_GET['q']??''));$status=(string)($_GET['status']??'');$type=(string)($_GET['record_type']??'');
  $sql='SELECT * FROM '.table($config,'module_records').' WHERE tenant_id=? AND module=?';$params=[$tenant,$module];
  if(in_array($status,$def['statuses'],true)){$sql.=' AND status=?';$params[]=$status;}
@@ -3134,6 +3277,10 @@ function platform_page(PDO $pdo, array $config, array $user): string {
         .'<label>Fine finestra notturna<input type="time" name="nightly_end" value="'.h(automation_settings($pdo,$config)['nightly_end']).'"></label>'
         .'<label class="checkbox"><input type="checkbox" name="nightly_enabled" value="1"'.(automation_settings($pdo,$config)['nightly_enabled']?' checked':'').'> Aggiorna fonti ministeriali di notte se cron attivo</label>'
         .'</div><div class="actions"><span class="muted">Modalità cron attuale: '.h($mode).' · Ultima manutenzione: '.h($last).'</span><button class="btn primary">Salva automazione</button></div></form>'
+        .security_posture_html($pdo,$config)
+        .'<h3>Backup, verifica e disaster recovery</h3><p class="muted">Obiettivi operativi configurabili; non sostituiscono copie separate, prove di ripristino e procedure organizzative. L’archivio unico include metadati e contenuto degli allegati gestionali entro il limite di sicurezza di 20 MB.</p>'
+        .'<form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="set_backup_policy"><label>Retention giorni<input name="retention_days" type="number" min="1" max="3650" value="'.backup_policy($pdo,$config)['retention_days'].'"></label><label>RPO obiettivo ore<input name="rpo_hours" type="number" min="1" max="720" value="'.backup_policy($pdo,$config)['rpo_hours'].'"></label><label>RTO obiettivo ore<input name="rto_hours" type="number" min="1" max="720" value="'.backup_policy($pdo,$config)['rto_hours'].'"></label><label>Verifica archivio ogni giorni<input name="verify_frequency_days" type="number" min="1" max="365" value="'.backup_policy($pdo,$config)['verify_frequency_days'].'"></label></div><div class="actions"><span></span><button class="btn secondary">Salva politica backup/DR</button></div></form>'
+        .'<form method="post" enctype="multipart/form-data" class="mt-4"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="verify_backup"><label>Archivio da verificare senza ripristino<input type="file" name="backup" accept="application/json,.json" required></label><label>Passphrase se cifrato<input type="password" name="passphrase" autocomplete="current-password"></label></div><div class="actions"><span class="muted">Verifica struttura, checksum, conteggi e allegati; nessun dato sostituito.</span><button class="btn secondary">Verifica archivio</button></div></form>'
         .'<h3>Archivio unico piattaforma</h3><p>Il backup è sempre un unico archivio piattaforma con manifest tenant, conteggi e checksum. Dal medesimo archivio è possibile ripristinare l’intera piattaforma oppure un solo tenant indicando il codice meccanografico.</p>'
         .'<form method="post" action="?route=backup"><div class="form">'.csrf_field().'<label>Passphrase cifratura facoltativa<input type="password" name="passphrase" autocomplete="new-password" placeholder="Almeno 12 caratteri"></label></div><div class="actions"><span class="muted">Archivio unico; passphrase facoltativa AES-256-GCM.</span><button class="btn secondary">Scarica archivio unico piattaforma</button></div></form>'
         .'<form method="post" enctype="multipart/form-data" class="mt-4"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="preview_platform_backup"><label>Archivio unico piattaforma<input type="file" name="backup" accept="application/json,.json" required></label><label>Passphrase se cifrato<input type="password" name="passphrase" autocomplete="current-password"></label></div><div class="actions"><span class="muted">Anteprima tenant contenuti; nessun dato sostituito in questa fase.</span><button class="btn secondary">Anteprima archivio unico</button></div></form>'
@@ -3141,6 +3288,11 @@ function platform_page(PDO $pdo, array $config, array $user): string {
         .'<details class="mt-4"><summary>Compatibilità: backup selettivi esistenti</summary><p>I backup tenant creati in precedenza restano leggibili per ripristino selettivo. Il flusso principale è archivio unico con ripristino per codice meccanografico.</p><form method="post" enctype="multipart/form-data"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="preview_tenant_backup"><label>Scuola di destinazione<select name="tenant_id">'.$tenantOptions.'</select></label><label>File backup tenant esistente<input type="file" name="backup" accept="application/json,.json" required></label><label>Passphrase se cifrato<input type="password" name="passphrase" autocomplete="current-password"></label></div><div class="actions"><span></span><button class="btn secondary">Anteprima backup selettivo esistente</button></div></form>'.$tenantBackupPreview.'</details>'
         .'<h3>Ripristino completo dall’archivio unico</h3><form method="post" enctype="multipart/form-data">'.csrf_field().'<input type="hidden" name="action" value="restore_backup"><label>Archivio unico JSON<input type="file" name="backup" accept="application/json,.json" required></label><label>Passphrase se cifrato<input type="password" name="passphrase" autocomplete="current-password"></label><label class="checkbox mt-3"><input type="checkbox" name="confirm" value="1" required> Confermo: tutti i dati attuali verranno sostituiti</label><div class="actions"><span></span><button class="btn danger">Ripristina intera piattaforma</button></div></form></section>';
 
+    $backupRuns=[];try{$backupRuns=fetch_all($pdo,'SELECT * FROM '.table($config,'backup_runs').' ORDER BY created_at DESC,id DESC LIMIT 20');}catch(Throwable){}
+    $body.='<section class="section" data-area="system"><h2>Operazioni backup e ripristino</h2>';
+    if(!$backupRuns)$body.='<p class="muted">Nessuna operazione registrata.</p>';
+    else{$body.='<div class="table-wrap"><table><thead><tr><th scope="col">Quando</th><th scope="col">Ambito</th><th scope="col">Operazione</th><th scope="col">Cifrato</th><th scope="col">Checksum</th></tr></thead><tbody>';foreach($backupRuns as $r)$body.='<tr><td>'.h($r['created_at']).'</td><td>'.h($r['scope']).'</td><td>'.h($r['action']).'</td><td>'.((int)$r['encrypted']?'Sì':'No').'</td><td><code>'.h(substr((string)($r['checksum']??''),0,16)).'…</code></td></tr>';$body.='</tbody></table></div>';}
+    $body.='</section>';
     $audit=fetch_all($pdo,'SELECT a.*,i.name identity_name,t.name tenant_name FROM '.table($config,'audit').' a LEFT JOIN '.table($config,'identities').' i ON i.id=a.identity_id LEFT JOIN '.table($config,'tenants').' t ON t.id=a.tenant_id ORDER BY a.created_at DESC LIMIT 30');
     $body.='<section class="section" data-area="system"><h2>Audit piattaforma</h2><div class="table-wrap"><table><thead><tr><th scope="col">Quando</th><th scope="col">Utente</th><th scope="col">Scuola</th><th scope="col">Azione</th><th scope="col">Dettagli</th></tr></thead><tbody>';
     foreach($audit as $a)$body.='<tr><td>'.h($a['created_at']).'</td><td>'.h($a['identity_name']?:'Sistema').'</td><td>'.h($a['tenant_name']?:'Piattaforma').'</td><td>'.h($a['action']).'</td><td>'.h($a['details']).'</td></tr>';
@@ -3363,6 +3515,21 @@ function handle_platform_action(PDO $pdo, array $config, array $user): void {
                 $errors=integration_validate_payload($code,$payload);if($errors)throw new ValidationException('Tracciato non valido: '.implode('; ',$errors));
                 integration_queue($pdo,$config,$code,null,'mock_validation',$payload);audit($pdo,$config,null,(int)$user['id'],'integration_mock_queued',$code);
                 flash('Tracciato valido e lavoro mock accodato. Nessun invio esterno eseguito.');redirect('?page=platform&view=integrations');}
+            case 'set_backup_policy':{
+                setting($pdo,$config,'backup_retention_days',(string)max(1,min(3650,(int)($_POST['retention_days']??30))));
+                setting($pdo,$config,'backup_rpo_hours',(string)max(1,min(720,(int)($_POST['rpo_hours']??24))));
+                setting($pdo,$config,'backup_rto_hours',(string)max(1,min(720,(int)($_POST['rto_hours']??8))));
+                setting($pdo,$config,'backup_verify_frequency_days',(string)max(1,min(365,(int)($_POST['verify_frequency_days']??30))));
+                audit($pdo,$config,null,(int)$user['id'],'backup_policy_saved','');flash('Politica backup/DR salvata.');redirect('?page=platform&view=system');}
+            case 'verify_backup':{
+                if(($_FILES['backup']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK)throw new ValidationException('Carica un archivio da verificare.');
+                if((int)($_FILES['backup']['size']??0)>50*1024*1024)throw new ValidationException('Archivio troppo grande: massimo 50 MB.');
+                try{$raw=json_decode((string)file_get_contents($_FILES['backup']['tmp_name']),true,512,JSON_THROW_ON_ERROR);}catch(JsonException){throw new ValidationException('Archivio backup non valido.');}
+                $payload=tenant_backup_decrypt($raw,(string)($_POST['passphrase']??''));
+                $payload=(($payload['scope']??'')==='tenant')?validate_tenant_backup($payload):validate_platform_backup($payload);
+                backup_run_record($pdo,$config,isset($payload['tenant']['id'])?(int)$payload['tenant']['id']:null,(string)($payload['scope']??'platform'),'verify',$payload,(int)$user['id'],!empty($raw['encrypted']));
+                audit($pdo,$config,null,(int)$user['id'],'backup_verified',(string)($payload['scope']??'platform'));
+                flash('Archivio verificato: struttura, checksum, conteggi e allegati coerenti. Nessun dato ripristinato.');redirect('?page=platform&view=system');}
             case 'preview_platform_backup':{
                 if(($_FILES['backup']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK)throw new ValidationException('Carica l’archivio unico piattaforma.');
                 if((int)($_FILES['backup']['size']??0)>50*1024*1024)throw new ValidationException('Archivio troppo grande: massimo 50 MB.');
@@ -3404,7 +3571,7 @@ function handle_platform_action(PDO $pdo, array $config, array $user): void {
                 try { $data=json_decode((string)file_get_contents($_FILES['backup']['tmp_name']),true,64,JSON_THROW_ON_ERROR); }
                 catch(JsonException) { throw new ValidationException('Backup non valido.'); }
                 if(!is_array($data))throw new ValidationException('Archivio non valido.');$data=validate_platform_backup(tenant_backup_decrypt($data,(string)($_POST['passphrase']??'')));
-                restore_backup($pdo,$config,$data['tables']);
+                restore_backup($pdo,$config,$data);backup_run_record($pdo,$config,null,'platform','restore',$data,(int)$user['id'],false);
                 create_schema($pdo,$config);
                 audit($pdo,$config,null,(int)$user['id'],'backup_restored','');
                 flash('Backup completo ripristinato.'); redirect('?page=platform&view=system');
@@ -4074,8 +4241,19 @@ function handle_action(PDO $pdo, array $config, array $user, array $context): vo
                 execute_sql($pdo,'UPDATE '.table($config,'webauthn_credentials').' SET revoked_at=? WHERE id=? AND identity_id=?',[now(),(int)($_POST['credential_id']??0),(int)$user['id']]);
                 audit($pdo,$config,$tenant,(int)$user['id'],'passkey_revoked','');flash('Passkey revocata.');redirect('?page=security#passkey');}
             case 'create_api_token':{ if(!in_array($context['role'],['admin','secretary'],true))throw new ValidationException('Token API riservati ad amministrazione e segreteria.');
-                $raw=bin2hex(random_bytes(32));execute_sql($pdo,'INSERT INTO '.table($config,'api_tokens').' (tenant_id,name,token_hash,scopes,status,created_by,created_at) VALUES (?,?,?,?,?,?,?)',[$tenant,trim((string)($_POST['name']??'API'))?:'API',hash('sha256',$raw),in_array($_POST['scopes']??'',['read','read,reports'],true)?$_POST['scopes']:'read','active',(int)$user['id'],now()]);
-                $_SESSION['api_token_once']=$raw;audit($pdo,$config,$tenant,(int)$user['id'],'api_token_created','');flash('Token API creato: copialo ora, non verrà mostrato di nuovo: '.$raw);redirect('?page=modules&module=report');}
+                $raw=bin2hex(random_bytes(32));$days=max(1,min(365,(int)($_POST['expires_days']??90)));$rate=max(1,min(1000,(int)($_POST['rate_limit']??120)));
+                execute_sql($pdo,'INSERT INTO '.table($config,'api_tokens').' (tenant_id,name,token_hash,scopes,status,expires_at,rate_limit_per_minute,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?)',[$tenant,trim((string)($_POST['name']??'API'))?:'API',hash('sha256',$raw),in_array($_POST['scopes']??'',['read','read,reports','reports'],true)?$_POST['scopes']:'read','active',date('Y-m-d H:i:s',time()+$days*86400),$rate,(int)$user['id'],now()]);
+                audit($pdo,$config,$tenant,(int)$user['id'],'api_token_created','');flash('Token API creato: copialo ora, non verrà mostrato di nuovo: '.$raw);redirect('?page=modules&module=report');}
+            case 'revoke_api_token':{ if(!in_array($context['role'],['admin','secretary'],true))throw new ValidationException('Token API riservati ad amministrazione e segreteria.');
+                execute_sql($pdo,'UPDATE '.table($config,'api_tokens').' SET status="revoked" WHERE tenant_id=? AND id=?',[$tenant,(int)($_POST['token_id']??0)]);
+                audit($pdo,$config,$tenant,(int)$user['id'],'api_token_revoked','');flash('Token API revocato.');redirect('?page=modules&module=report');}
+            case 'create_webhook':{ if(!in_array($context['role'],['admin','secretary'],true))throw new ValidationException('Webhook riservati ad amministrazione e segreteria.');
+                $url=validate_webhook_url((string)($_POST['url']??''));$secret=bin2hex(random_bytes(32));
+                execute_sql($pdo,'INSERT INTO '.table($config,'webhook_subscriptions').' (tenant_id,name,url,secret_encrypted,events,status,created_by,created_at) VALUES (?,?,?,?,?,?,?,?)',[$tenant,trim((string)($_POST['name']??'Webhook'))?:'Webhook',$url,secret_encrypt($config,$secret),'module.status_changed','active',(int)$user['id'],now()]);
+                audit($pdo,$config,$tenant,(int)$user['id'],'webhook_created','');flash('Webhook creato: copia ora il segreto di firma, non verrà mostrato di nuovo: '.$secret);redirect('?page=modules&module=report');}
+            case 'revoke_webhook':{ if(!in_array($context['role'],['admin','secretary'],true))throw new ValidationException('Webhook riservati ad amministrazione e segreteria.');
+                execute_sql($pdo,'UPDATE '.table($config,'webhook_subscriptions').' SET status="revoked" WHERE tenant_id=? AND id=?',[$tenant,(int)($_POST['webhook_id']??0)]);
+                audit($pdo,$config,$tenant,(int)$user['id'],'webhook_revoked','');flash('Webhook revocato.');redirect('?page=modules&module=report');}
             case 'create_module_record':{
                 $module=(string)($_POST['module']??'');$defs=module_definitions();if(!isset($defs[$module])||!can_manage_module($context,$module))throw new ValidationException('Modulo non autorizzato.');
                 $type=(string)($_POST['record_type']??'');$title=clean_text($_POST['title']??'',220,'Titolo');
@@ -4101,7 +4279,7 @@ function handle_action(PDO $pdo, array $config, array $user, array $context): vo
                 if(!in_array($status,module_allowed_transitions($defs[$module],(string)$record['status']),true))throw new ValidationException('Transizione di stato non consentita da '.module_status_label((string)$record['status']).'.');
                 $pdo->beginTransaction();execute_sql($pdo,'UPDATE '.table($config,'module_records').' SET status=?,updated_at=? WHERE tenant_id=? AND id=?',[$status,now(),$tenant,$recordId]);
                 module_event($pdo,$config,$tenant,$recordId,'status_changed',(string)$record['status'],$status,(int)$user['id'],(string)($_POST['note']??''));
-                audit($pdo,$config,$tenant,(int)$user['id'],'module_record_status',$module.':'.$status);$pdo->commit();flash('Stato record aggiornato.');redirect('?page=modules&module='.$module.'&record_id='.$recordId);}
+                audit($pdo,$config,$tenant,(int)$user['id'],'module_record_status',$module.':'.$status);$pdo->commit();webhook_queue_event($pdo,$config,$tenant,'module.status_changed',['module'=>$module,'record_id'=>$recordId,'status_from'=>(string)$record['status'],'status_to'=>$status]);flash('Stato record aggiornato.');redirect('?page=modules&module='.$module.'&record_id='.$recordId);}
             case 'add_module_participant':{
                 $recordId=(int)($_POST['record_id']??0);$record=fetch_one($pdo,'SELECT * FROM '.table($config,'module_records').' WHERE tenant_id=? AND id=?',[$tenant,$recordId]);
                 if(!$record||!can_manage_module($context,(string)$record['module']))throw new ValidationException('Record non autorizzato.');
@@ -4181,7 +4359,7 @@ function backup_columns(): array {
         'communication_reads'=>['communication_id','identity_id','read_at'],
         'justifications'=>['id','tenant_id','student_id','guardian_id','date_from','date_to','reason','status','created_at'],
         'colloqui_slots'=>['id','tenant_id','teacher_id','starts_at','location'],
-        'colloqui_bookings'=>['id','tenant_id','slot_id','guardian_id','student_id'],
+        'colloqui_bookings'=>['id','tenant_id','slot_id','guardian_id','student_id'],'communication_reads'=>['communication_id','identity_id','read_at'],
         'module_records'=>['id','tenant_id','module','record_type','title','status','visibility','student_id','class_id','campus_id','subject_id','person_id','owner_id','starts_at','ends_at','due_date','amount_cents','quantity','unit','reference_code','details','metadata','retention_until','search_name','created_by','created_at','updated_at'],
         'module_events'=>['id','tenant_id','record_id','event_type','status_from','status_to','actor_id','note','metadata','created_at'],
         'module_participants'=>['id','tenant_id','record_id','identity_id','person_id','student_id','participant_role','can_view','acknowledged_at','signed_at','signature_method','created_by','created_at'],
@@ -4191,6 +4369,54 @@ function backup_columns(): array {
     ];
 }
 function tenant_backup_tables(): array { return ['tenants','tenant_levels','campuses','academic_years','people','memberships','classes','subjects','students','guardians','assignments','enrollments','invitations','entity_history','school_profiles','lessons','attendance','grades','assessment_periods','report_cards','report_card_items','communications','communication_reads','justifications','colloqui_slots','colloqui_bookings','module_records','module_events','module_participants','module_attachments','audit']; }
+
+function backup_checksum(array $tables,?array $files=null): string {
+    return hash('sha256',json_encode($files===null?$tables:['tables'=>$tables,'attachments_files'=>$files],JSON_UNESCAPED_UNICODE));
+}
+function collect_attachment_files(array $rows): array {
+    $files=[];$total=0;$dir=module_attachment_dir();
+    foreach($rows as $row){
+        $stored=basename((string)($row['stored_name']??''));$path=$dir.'/'.$stored;
+        if(!preg_match('/^[a-f0-9]{32}\.bin$/',$stored)||!is_file($path))throw new ValidationException('Allegato gestionale mancante: backup non creato per evitare archivi incompleti.');
+        $content=(string)file_get_contents($path);$size=strlen($content);$total+=$size;
+        if($total>20*1024*1024)throw new ValidationException('Allegati gestionali oltre 20 MB: archivio unico non creato; ridurre o archiviare gli allegati prima del backup.');
+        $sha=hash('sha256',$content);
+        if(!hash_equals((string)($row['sha256']??''),$sha)||(int)($row['size_bytes']??-1)!==$size)throw new ValidationException('Checksum allegato gestionale non coerente: backup non creato.');
+        $files[]=['stored_name'=>$stored,'sha256'=>$sha,'size_bytes'=>$size,'content_base64'=>base64_encode($content)];
+    }
+    return $files;
+}
+function validate_attachment_files(mixed $files,?array $rows=null): array {
+    if($files===null)return [];
+    if(!is_array($files)||count($files)>10000)throw new ValidationException('Allegati backup non validi.');
+    $total=0;$seen=[];$out=[];
+    foreach($files as $file){
+        if(!is_array($file))throw new ValidationException('Allegati backup non validi.');
+        foreach(array_keys($file) as $k)if(!in_array($k,['stored_name','sha256','size_bytes','content_base64'],true))throw new ValidationException('Allegati backup non validi.');
+        $stored=(string)($file['stored_name']??'');
+        if(!preg_match('/^[a-f0-9]{32}\.bin$/',$stored)||isset($seen[$stored]))throw new ValidationException('Allegati backup non validi.');
+        $content=base64_decode((string)($file['content_base64']??''),true);
+        if($content===false)throw new ValidationException('Allegati backup non validi.');
+        $total+=strlen($content);if($total>20*1024*1024)throw new ValidationException('Allegati backup troppo grandi.');
+        if((int)($file['size_bytes']??-1)!==strlen($content)||!hash_equals((string)($file['sha256']??''),hash('sha256',$content)))throw new ValidationException('Checksum allegato backup non valido.');
+        $seen[$stored]=true;$out[]=['stored_name'=>$stored,'sha256'=>(string)$file['sha256'],'size_bytes'=>strlen($content),'content_base64'=>(string)$file['content_base64']];
+    }
+    if($rows!==null&&$out){
+        $byStored=[];foreach($out as $f)$byStored[$f['stored_name']]=$f;
+        foreach($rows as $row){
+            $stored=(string)($row['stored_name']??'');if(!isset($byStored[$stored]))throw new ValidationException('Archivio allegati incompleto.');
+            if(!hash_equals((string)($row['sha256']??''),$byStored[$stored]['sha256'])||(int)($row['size_bytes']??-1)!==$byStored[$stored]['size_bytes'])throw new ValidationException('Metadati allegato backup non coerenti.');
+        }
+        if(count($out)!==count($rows))throw new ValidationException('Archivio allegati non coerente.');
+    }
+    return $out;
+}
+function write_attachment_file(string $stored,string $content): void {
+    if(!preg_match('/^[a-f0-9]{32}\.bin$/',$stored))throw new ValidationException('Nome allegato non valido.');
+    $path=module_attachment_dir().'/'.$stored;
+    if(file_put_contents($path,$content,LOCK_EX)===false)throw new ValidationException('Scrittura allegato ripristinato non riuscita.');
+    @chmod($path,0600);
+}
 function tenant_backup_data(PDO $pdo,array $config,int $tenantId): array {
     $tenant=fetch_one($pdo,'SELECT * FROM '.table($config,'tenants').' WHERE id=?',[$tenantId]); if(!$tenant)throw new ValidationException('Scuola non trovata.');
     $tables=[];$counts=[];
@@ -4204,8 +4430,9 @@ function tenant_backup_data(PDO $pdo,array $config,int $tenantId): array {
     $identityIds=[];foreach(['memberships','people','students','guardians','assignments','lessons','grades','communications','colloqui_slots'] as $name)foreach($tables[$name]??[] as $r)foreach(['identity_id','teacher_id','author_id'] as $col)if(!empty($r[$col]))$identityIds[(int)$r[$col]]=true;
     $identities=[];foreach(array_keys($identityIds) as $id){$row=fetch_one($pdo,'SELECT id,email,name,status,is_demo,created_at,updated_at FROM '.table($config,'identities').' WHERE id=?',[$id]);if($row)$identities[]=$row;}
     $tables['identities']=$identities;$counts['identities']=count($identities);
-    $payload=['app'=>'jisshi','scope'=>'tenant','version'=>JISSHI_VERSION,'created_at'=>now(),'tenant'=>['id'=>$tenantId,'name'=>$tenant['name'],'code'=>$tenant['code'],'type'=>$tenant['type'],'status'=>$tenant['status'],'is_demo'=>(int)$tenant['is_demo']],'counts'=>$counts,'tables'=>$tables];
-    $payload['checksum']=hash('sha256',json_encode($tables,JSON_UNESCAPED_UNICODE));
+    $files=collect_attachment_files($tables['module_attachments']??[]);$counts['attachments_files']=count($files);
+    $payload=['app'=>'jisshi','scope'=>'tenant','version'=>JISSHI_VERSION,'created_at'=>now(),'tenant'=>['id'=>$tenantId,'name'=>$tenant['name'],'code'=>$tenant['code'],'type'=>$tenant['type'],'status'=>$tenant['status'],'is_demo'=>(int)$tenant['is_demo']],'counts'=>$counts,'tables'=>$tables,'attachments_files'=>$files];
+    $payload['checksum']=backup_checksum($tables,$files);
     return $payload;
 }
 function tenant_backup_encrypt(array $payload,string $passphrase): array {
@@ -4223,7 +4450,10 @@ function tenant_backup_decrypt(array $data,string $passphrase): array {
 }
 function validate_tenant_backup(array $data): array {
     if(($data['app']??'')!=='jisshi'||($data['scope']??'')!=='tenant'||empty($data['tables'])||!is_array($data['tables']))throw new ValidationException('Backup tenant non valido.');
-    if(!hash_equals((string)($data['checksum']??''),hash('sha256',json_encode($data['tables'],JSON_UNESCAPED_UNICODE))))throw new ValidationException('Checksum backup tenant non valido.');
+    $files=validate_attachment_files($data['attachments_files']??null,$data['tables']['module_attachments']??[]);
+    $expected=isset($data['attachments_files'])?backup_checksum($data['tables'],$files):backup_checksum($data['tables']);
+    if(!hash_equals((string)($data['checksum']??''),$expected))throw new ValidationException('Checksum backup tenant non valido.');
+    $data['attachments_files']=$files;
     $allowed=backup_columns();$total=0;
     foreach($data['tables'] as $name=>$rows){if(!in_array($name,array_merge(tenant_backup_tables(),['identities']),true)||!is_array($rows))throw new ValidationException('Backup tenant non valido.');$total+=count($rows);if($total>100000)throw new ValidationException('Backup tenant troppo grande.');
       foreach($rows as $row){if(!is_array($row))throw new ValidationException('Backup tenant non valido.');foreach($row as $col=>$v)if(!in_array($col,$allowed[$name]??[],true)||!(is_scalar($v)||$v===null))throw new ValidationException('Backup tenant non valido.');}}
@@ -4234,13 +4464,15 @@ function restore_tenant_backup(PDO $pdo,array $config,array $data,int $targetTen
     $dir=JISSHI_ROOT.'/jisshi-storage/backup-rollback';if(!is_dir($dir))mkdir($dir,0770,true);@file_put_contents($dir.'/.htaccess',"Require all denied\nDeny from all\n");
     $rollbackFile=$dir.'/tenant-'.$targetTenantId.'-'.date('Ymd-His').'-'.bin2hex(random_bytes(3)).'.json';
     file_put_contents($rollbackFile,json_encode(tenant_backup_data($pdo,$config,$targetTenantId),JSON_UNESCAPED_UNICODE),LOCK_EX);@chmod($rollbackFile,0600);
-    $tables=$data['tables'];$maps=[];
+    $tables=$data['tables'];$maps=[];$attachmentFiles=[];foreach($data['attachments_files']??[] as $f)$attachmentFiles[$f['stored_name']]=$f;$pendingFiles=[];
     $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
     try{$pdo->beginTransaction();
       // Identità: riuso per email, altrimenti account invitato senza password nota.
       foreach($tables['identities']??[] as $row){$existing=fetch_one($pdo,'SELECT id FROM '.table($config,'identities').' WHERE email=?',[$row['email']]);
         if($existing)$maps['identities'][(int)$row['id']]=(int)$existing['id'];
         else{execute_sql($pdo,'INSERT INTO '.table($config,'identities').' (email,password_hash,name,status,is_demo,created_at,updated_at) VALUES (?,?,?,?,?,?,?)',[$row['email'],password_hash(bin2hex(random_bytes(24)),PASSWORD_DEFAULT),$row['name'],'invited',(int)($row['is_demo']??0),now(),now()]);$maps['identities'][(int)$row['id']]=(int)$pdo->lastInsertId();}}
+      execute_sql($pdo,'DELETE FROM '.table($config,'api_tokens').' WHERE tenant_id=?',[$targetTenantId]);
+      execute_sql($pdo,'DELETE FROM '.table($config,'webhook_subscriptions').' WHERE tenant_id=?',[$targetTenantId]);
       foreach(array_reverse(tenant_backup_tables()) as $name){
         if($name==='tenants')continue;
         if($name==='communication_reads')execute_sql($pdo,'DELETE r FROM '.table($config,'communication_reads').' r JOIN '.table($config,'communications').' c ON c.id=r.communication_id WHERE c.tenant_id=?',[$targetTenantId]);
@@ -4253,14 +4485,22 @@ function restore_tenant_backup(PDO $pdo,array $config,array $data,int $targetTen
           $oldId=isset($row['id'])?(int)$row['id']:null;
           foreach($row as $col=>$value){if($col==='tenant_id')$row[$col]=$targetTenantId;elseif(isset($columnTable[$col])&&$value!==null&&(int)$value!==0)$row[$col]=$maps[$columnTable[$col]][(int)$value]??$value;}
           if($name==='entity_history'&&!empty($row['entity_id'])){/* entity_id generico: preservato */ }
+          if($name==='module_attachments'&&!empty($row['stored_name'])){
+            $oldStored=(string)$row['stored_name'];
+            if(isset($attachmentFiles[$oldStored])||fetch_one($pdo,'SELECT id FROM '.table($config,'module_attachments').' WHERE stored_name=?',[$oldStored])){
+              $newStored=bin2hex(random_bytes(16)).'.bin';$row['stored_name']=$newStored;
+              if(isset($attachmentFiles[$oldStored]))$pendingFiles[]=[$newStored,(string)base64_decode($attachmentFiles[$oldStored]['content_base64'],true)];
+            }
+          }
           if($oldId!==null){$collision=fetch_one($pdo,'SELECT id FROM '.table($config,$name).' WHERE id=?',[$oldId]);if($collision)unset($row['id']);}
           $cols=array_keys($row);execute_sql($pdo,'INSERT INTO '.table($config,$name).' (`'.implode('`,`',$cols).'`) VALUES ('.implode(',',array_fill(0,count($cols),'?')).')',array_values($row));
           if($oldId!==null)$maps[$name][$oldId]=isset($row['id'])?$oldId:(int)$pdo->lastInsertId();
         }
       }
+      foreach($pendingFiles as [$stored,$content])write_attachment_file($stored,$content);
       audit($pdo,$config,$targetTenantId,$actorId,'tenant_backup_restored','rollback:'.basename($rollbackFile));
-      $pdo->commit();
-    }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}finally{$pdo->exec('SET FOREIGN_KEY_CHECKS=1');}
+      $pdo->commit();backup_run_record($pdo,$config,$targetTenantId,'tenant','restore',$data,$actorId,false);
+    }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();foreach($pendingFiles as [$stored,$content])@unlink(module_attachment_dir().'/'.$stored);throw $e;}finally{$pdo->exec('SET FOREIGN_KEY_CHECKS=1');}
     create_schema($pdo,$config);backfill_registry($pdo,$config);
     return basename($rollbackFile);
 }
@@ -4323,12 +4563,24 @@ function integration_process_delivery(PDO $pdo,array $config,array $payload): vo
 function platform_backup_data(PDO $pdo,array $config): array {
     $tables=[];$counts=[];foreach(backup_tables() as $name){$rows=fetch_all($pdo,'SELECT * FROM '.table($config,$name));$allowed=backup_columns()[$name]??[];$tables[$name]=array_map(fn($r)=>array_intersect_key($r,array_flip($allowed)),$rows);$counts[$name]=count($rows);}
     $tenants=[];foreach($tables['tenants']??[] as $t)$tenants[]=['id'=>(int)$t['id'],'code'=>$t['code'],'name'=>$t['name'],'type'=>$t['type'],'status'=>$t['status'],'is_demo'=>(int)$t['is_demo']];
-    $payload=['app'=>'jisshi','scope'=>'platform','version'=>JISSHI_VERSION,'created_at'=>now(),'tenants'=>$tenants,'counts'=>$counts,'tables'=>$tables];
-    $payload['checksum']=hash('sha256',json_encode($tables,JSON_UNESCAPED_UNICODE));return $payload;
+    $files=collect_attachment_files($tables['module_attachments']??[]);$counts['attachments_files']=count($files);
+    $payload=['app'=>'jisshi','scope'=>'platform','version'=>JISSHI_VERSION,'created_at'=>now(),'tenants'=>$tenants,'counts'=>$counts,'tables'=>$tables,'attachments_files'=>$files];
+    $payload['checksum']=backup_checksum($tables,$files);return $payload;
 }
 function validate_platform_backup(array $data): array {
     if(($data['app']??'')!=='jisshi'||empty($data['tables'])||!is_array($data['tables']))throw new ValidationException('Archivio unico non valido.');
-    if(isset($data['checksum'])&&!hash_equals((string)$data['checksum'],hash('sha256',json_encode($data['tables'],JSON_UNESCAPED_UNICODE))))throw new ValidationException('Checksum archivio unico non valido.');
+    $files=validate_attachment_files($data['attachments_files']??null,$data['tables']['module_attachments']??[]);
+    if(isset($data['checksum'])){
+        $expected=isset($data['attachments_files'])?backup_checksum($data['tables'],$files):backup_checksum($data['tables']);
+        if(!hash_equals((string)$data['checksum'],$expected))throw new ValidationException('Checksum archivio unico non valido.');
+    }
+    $data['attachments_files']=$files;
+    $allowed=backup_columns();$total=0;
+    foreach($data['tables'] as $name=>$rows){
+        if(!isset($allowed[$name])||!is_array($rows))throw new ValidationException('Archivio unico non valido.');
+        $total+=count($rows);if($total>100000)throw new ValidationException('Archivio unico troppo grande.');
+        foreach($rows as $row){if(!is_array($row))throw new ValidationException('Archivio unico non valido.');foreach($row as $col=>$v)if(!in_array($col,$allowed[$name],true)||!(is_scalar($v)||$v===null))throw new ValidationException('Archivio unico non valido.');}
+    }
     if(empty($data['tenants'])&&!empty($data['tables']['tenants'])){$data['tenants']=array_map(fn($t)=>['id'=>(int)$t['id'],'code'=>$t['code'],'name'=>$t['name'],'type'=>$t['type'],'status'=>$t['status'],'is_demo'=>(int)($t['is_demo']??0)],$data['tables']['tenants']);}
     return $data;
 }
@@ -4345,8 +4597,11 @@ function tenant_payload_from_platform(array $platform,string $code): array {
     $identityIds=[];foreach($tables as $rows)foreach($rows as $r)foreach(['identity_id','teacher_id','author_id','approved_by','created_by','actor_id'] as $col)if(!empty($r[$col]))$identityIds[(int)$r[$col]]=true;
     $tables['identities']=array_values(array_filter($platform['tables']['identities']??[],fn($i)=>isset($identityIds[(int)$i['id']])));foreach($tables['identities'] as &$i)unset($i['password_hash']);unset($i);
     $counts['identities']=count($tables['identities']);
-    $payload=['app'=>'jisshi','scope'=>'tenant','version'=>$platform['version']??JISSHI_VERSION,'created_at'=>$platform['created_at']??now(),'tenant'=>['id'=>$sourceId,'name'=>$tenant['name'],'code'=>$tenant['code'],'type'=>$tenant['type'],'status'=>$tenant['status'],'is_demo'=>(int)$tenant['is_demo']],'counts'=>$counts,'tables'=>$tables];
-    $payload['checksum']=hash('sha256',json_encode($tables,JSON_UNESCAPED_UNICODE));return $payload;
+    $storedNames=array_map(fn($r)=>(string)$r['stored_name'],$tables['module_attachments']??[]);
+    $files=array_values(array_filter($platform['attachments_files']??[],fn($f)=>in_array((string)($f['stored_name']??''),$storedNames,true)));
+    $counts['attachments_files']=count($files);
+    $payload=['app'=>'jisshi','scope'=>'tenant','version'=>$platform['version']??JISSHI_VERSION,'created_at'=>$platform['created_at']??now(),'tenant'=>['id'=>$sourceId,'name'=>$tenant['name'],'code'=>$tenant['code'],'type'=>$tenant['type'],'status'=>$tenant['status'],'is_demo'=>(int)$tenant['is_demo']],'counts'=>$counts,'tables'=>$tables,'attachments_files'=>$files];
+    $payload['checksum']=backup_checksum($tables,$files);return $payload;
 }
 function restore_platform_tenant_by_code(PDO $pdo,array $config,array $platform,string $code,int $actorId): array {
     $payload=tenant_payload_from_platform($platform,$code);
@@ -4359,7 +4614,8 @@ function restore_platform_tenant_by_code(PDO $pdo,array $config,array $platform,
 }
 
 
-function restore_backup(PDO $pdo,array $config,array $tables): void {
+function restore_backup(PDO $pdo,array $config,array $data): void {
+    $files=[];if(isset($data['tables'])&&is_array($data['tables'])){$data=validate_platform_backup($data);$files=$data['attachments_files']??[];$tables=$data['tables'];}else $tables=$data;
     $allowed=backup_columns(); $total=0;
     foreach($tables as $name=>$rows){
         if(!isset($allowed[$name])||!is_array($rows)) throw new ValidationException('Backup non valido.');
@@ -4374,6 +4630,7 @@ function restore_backup(PDO $pdo,array $config,array $tables): void {
     $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
     try{
         $pdo->beginTransaction();
+        foreach(['api_tokens','webhook_subscriptions','identity_sessions','identity_recovery_codes','push_subscriptions'] as $extra)try{$pdo->exec('DELETE FROM '.table($config,$extra));}catch(Throwable){}
         foreach(array_reverse(backup_tables()) as $name) $pdo->exec('DELETE FROM '.table($config,$name));
         foreach(backup_tables() as $name){
             foreach((array)($tables[$name]??[]) as $row){
@@ -4387,6 +4644,7 @@ function restore_backup(PDO $pdo,array $config,array $tables): void {
         if($pdo->inTransaction())$pdo->rollBack();
         throw $e;
     }finally{$pdo->exec('SET FOREIGN_KEY_CHECKS=1');}
+    foreach($files as $file)write_attachment_file((string)$file['stored_name'],(string)base64_decode($file['content_base64'],true));
 }
 
 ini_set('session.use_strict_mode','1');
@@ -4532,14 +4790,30 @@ if(in_array($route,['webauthn_register_options','webauthn_register_verify','weba
     }catch(ValidationException $e){http_response_code(422);echo json_encode(['ok'=>false,'error'=>$e->getMessage()],JSON_UNESCAPED_UNICODE);exit;}
     catch(Throwable $e){error_log('Jisshi identity route failed: '.get_class($e));http_response_code(500);echo json_encode(['ok'=>false,'error'=>'Operazione non riuscita.']);exit;}
 }
-if($route==='api_modules'){
-    $auth=(string)($_SERVER['HTTP_AUTHORIZATION']??'');$raw=str_starts_with($auth,'Bearer ')?substr($auth,7):'';
-    $token=$raw!==''?fetch_one($pdo,'SELECT * FROM '.table($config,'api_tokens').' WHERE token_hash=? AND status="active"',[hash('sha256',$raw)]):null;
-    header('Content-Type: application/json; charset=utf-8');
-    if(!$token){http_response_code(401);echo json_encode(['ok'=>false,'error'=>'unauthorized']);exit;}
-    execute_sql($pdo,'UPDATE '.table($config,'api_tokens').' SET last_used_at=? WHERE id=?',[now(),(int)$token['id']]);
-    $rows=fetch_all($pdo,'SELECT id,module,record_type,title,status,visibility,due_date,amount_cents,reference_code,created_at,updated_at FROM '.table($config,'module_records').' WHERE tenant_id=? ORDER BY created_at DESC LIMIT 200',[(int)$token['tenant_id']]);
-    echo json_encode(['ok'=>true,'tenant_id'=>(int)$token['tenant_id'],'records'=>$rows],JSON_UNESCAPED_UNICODE);exit;
+if($route==='api_openapi'){
+    header('Content-Type: application/json; charset=utf-8');header('Cache-Control: public, max-age=3600');
+    echo json_encode(['openapi'=>'3.1.0','info'=>['title'=>'Jisshi API','version'=>'1.0.0','description'=>'API sola lettura vincolata al tenant del token.'],'servers'=>[['url'=>'./']],'paths'=>[
+      '/?route=api_v1_modules'=>['get'=>['summary'=>'Elenca record gestionali','parameters'=>[['name'=>'route','in'=>'query','required'=>true,'schema'=>['const'=>'api_v1_modules']],['name'=>'module','in'=>'query','schema'=>['type'=>'string']],['name'=>'status','in'=>'query','schema'=>['type'=>'string']],['name'=>'record_type','in'=>'query','schema'=>['type'=>'string']],['name'=>'q','in'=>'query','schema'=>['type'=>'string']],['name'=>'page','in'=>'query','schema'=>['type'=>'integer','minimum'=>1]],['name'=>'per_page','in'=>'query','schema'=>['type'=>'integer','minimum'=>1,'maximum'=>100]]],'security'=>[['bearerAuth'=>['read']]],'responses'=>['200'=>['description'=>'Record e paginazione'],'401'=>['description'=>'Token assente, scaduto o revocato'],'403'=>['description'=>'Scope insufficiente'],'429'=>['description'=>'Limite richieste superato']]]],
+      '/?route=api_v1_reports'=>['get'=>['summary'=>'Report aggregati per area e stato','parameters'=>[['name'=>'route','in'=>'query','required'=>true,'schema'=>['const'=>'api_v1_reports']]],'security'=>[['bearerAuth'=>['reports']]],'responses'=>['200'=>['description'=>'Aggregati'],'401'=>['description'=>'Token assente, scaduto o revocato'],'403'=>['description'=>'Scope insufficiente'],'429'=>['description'=>'Limite richieste superato']]]],
+    ],'components'=>['securitySchemes'=>['bearerAuth'=>['type'=>'http','scheme'=>'bearer']]]],JSON_UNESCAPED_UNICODE|JSON_PRETTY_PRINT);exit;
+}
+if(in_array($route,['api_modules','api_v1_modules','api_v1_reports'],true)){
+    if(($_SERVER['REQUEST_METHOD']??'GET')!=='GET'){header('Content-Type: application/json; charset=utf-8');http_response_code(405);header('Allow: GET');echo json_encode(['ok'=>false,'error'=>'method_not_allowed']);exit;}
+    $token=api_authenticate($pdo,$config,$route==='api_v1_reports'?'reports':'read');$tenantId=(int)$token['tenant_id'];
+    if($route==='api_v1_reports'){
+        $rows=array_map(fn($r)=>['module'=>$r['module'],'status'=>$r['status'],'records'=>(int)$r['records'],'amount_cents'=>(int)$r['amount_cents'],'next_due'=>$r['next_due']],report_aggregates($pdo,$config,$tenantId));
+        echo json_encode(['ok'=>true,'api_version'=>'v1','tenant_id'=>$tenantId,'aggregates'=>$rows],JSON_UNESCAPED_UNICODE);exit;
+    }
+    $page=max(1,(int)($_GET['page']??1));$perPage=max(1,min(100,(int)($_GET['per_page']??50)));$offset=($page-1)*$perPage;
+    $where='tenant_id=?';$params=[$tenantId];$defs=module_definitions();
+    if(isset($defs[(string)($_GET['module']??'')])){$where.=' AND module=?';$params[]=(string)$_GET['module'];}
+    if(trim((string)($_GET['status']??''))!==''){$where.=' AND status=?';$params[]=mb_substr(trim((string)$_GET['status']),0,40);}
+    if(trim((string)($_GET['record_type']??''))!==''){$where.=' AND record_type=?';$params[]=mb_substr(trim((string)$_GET['record_type']),0,80);}
+    if(trim((string)($_GET['q']??''))!==''){$where.=' AND search_name LIKE ?';$params[]='%'.like_escape(normalize_search((string)$_GET['q'])).'%';}
+    $total=(int)(fetch_one($pdo,'SELECT COUNT(*) c FROM '.table($config,'module_records').' WHERE '.$where,$params)['c']??0);
+    $rows=fetch_all($pdo,'SELECT id,module,record_type,title,status,visibility,due_date,amount_cents,quantity,unit,reference_code,created_at,updated_at FROM '.table($config,'module_records').' WHERE '.$where.' ORDER BY created_at DESC,id DESC LIMIT '.$perPage.' OFFSET '.$offset,$params);
+    foreach($rows as &$r){$r['id']=(int)$r['id'];$r['amount_cents']=$r['amount_cents']===null?null:(int)$r['amount_cents'];}unset($r);
+    echo json_encode(['ok'=>true,'api_version'=>'v1','tenant_id'=>$tenantId,'records'=>$rows,'pagination'=>['page'=>$page,'per_page'=>$perPage,'total'=>$total,'pages'=>max(1,(int)ceil($total/$perPage))]],JSON_UNESCAPED_UNICODE);exit;
 }
 if($route==='maintenance'){
     if(($_SERVER['REQUEST_METHOD']??'GET')!=='POST'){http_response_code(405);header('Allow: POST');header('Content-Type: application/json');echo json_encode(['ok'=>false,'error'=>'method_not_allowed']);exit;}
@@ -4653,7 +4927,7 @@ if($route==='tenant_backup_export'){
     if(!$allowed){http_response_code(403);exit('Backup tenant non autorizzato.');}
     $payload=tenant_backup_data($pdo,$config,$tenantId);$pass=(string)($_POST['passphrase']??'');
     if($pass!=='')$payload=tenant_backup_encrypt($payload,$pass);
-    audit($pdo,$config,$tenantId,(int)$user['id'],'tenant_backup_exported',$pass!==''?'encrypted':'plain');
+    backup_run_record($pdo,$config,$tenantId,'tenant','export',tenant_backup_decrypt($payload,$pass),(int)$user['id'],$pass!=='');audit($pdo,$config,$tenantId,(int)$user['id'],'tenant_backup_exported',$pass!==''?'encrypted':'plain');
     header('Content-Type: application/json; charset=utf-8');header('Content-Disposition: attachment; filename="jisshi-tenant-'.$tenantId.'-backup-'.date('Ymd-His').'.json"');
     echo json_encode($payload,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE);exit;
 }
@@ -4661,7 +4935,7 @@ if($route==='backup'){
     require_superadmin($pdo,$config,$user);
     if(($_SERVER['REQUEST_METHOD']??'GET')!=='POST'){http_response_code(405);header('Allow: POST');exit('Metodo non consentito.');}
     require_csrf();$payload=platform_backup_data($pdo,$config);$pass=(string)($_POST['passphrase']??'');if($pass!=='')$payload=tenant_backup_encrypt($payload,$pass);
-    audit($pdo,$config,null,(int)$user['id'],'platform_backup_downloaded',$pass!==''?'encrypted':'plain');
+    backup_run_record($pdo,$config,null,'platform','export',tenant_backup_decrypt($payload,$pass),(int)$user['id'],$pass!=='');audit($pdo,$config,null,(int)$user['id'],'platform_backup_downloaded',$pass!==''?'encrypted':'plain');
     header('Content-Type: application/json; charset=utf-8');header('Content-Disposition: attachment; filename="jisshi-platform-backup-'.date('Ymd-His').'.json"');
     echo json_encode($payload,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE);exit;
 }
@@ -4705,7 +4979,7 @@ if($route==='export_modules'){
 
 if($_SERVER['REQUEST_METHOD']==='POST'){
     $postedAction=(string)($_POST['action']??'');
-    $platformActions=['create_school','update_school','create_tenant_campus','set_tenant_primary_campus','check_app_update','snooze_app_update','set_reference_update_mode','check_reference_updates','update_reference','pause_reference','cancel_reference','retry_reference','update_all_references','pause_all_references','cancel_all_references','apply_reference_update','rollback_reference','install_demo','remove_demo','run_maintenance','set_cron_mode','set_automation','save_integration','test_integration','preview_platform_backup','confirm_platform_tenant_restore','preview_tenant_backup','confirm_tenant_backup','restore_backup','import_reference'];
+    $platformActions=['create_school','update_school','create_tenant_campus','set_tenant_primary_campus','check_app_update','snooze_app_update','set_reference_update_mode','check_reference_updates','update_reference','pause_reference','cancel_reference','retry_reference','update_all_references','pause_all_references','cancel_all_references','apply_reference_update','rollback_reference','install_demo','remove_demo','run_maintenance','set_cron_mode','set_automation','save_integration','test_integration','set_backup_policy','verify_backup','preview_platform_backup','confirm_platform_tenant_restore','preview_tenant_backup','confirm_tenant_backup','restore_backup','import_reference'];
     if(in_array($postedAction,$platformActions,true) || $platformMode){
         handle_platform_action($pdo,$config,$user);
     }
@@ -4737,9 +5011,10 @@ $body=match($page){
     'communications'=>communications_page($pdo,$config,$user,$context),
     'colloqui'=>colloqui_page($pdo,$config,$user,$context),
     'modules'=>modules_page($pdo,$config,$user,$context),
+    'search'=>search_page($pdo,$config,$user,$context),
     'security'=>security_page($pdo,$config,$user,$context),
     'admin'=>admin_page($pdo,$config,$user,$context),
     default=>dashboard_page($pdo,$config,$user,$context),
 };
-$pageTitles=['dashboard'=>'Oggi','classes'=>'Classi e plessi','people'=>'Anagrafiche','lessons'=>'Registro elettronico','grades'=>'Valutazioni','communications'=>'Comunicazioni','colloqui'=>'Colloqui','modules'=>'Gestioni scolastiche','security'=>'Sicurezza account','admin'=>'Gestione scuola'];
+$pageTitles=['dashboard'=>'Oggi','classes'=>'Classi e plessi','people'=>'Anagrafiche','lessons'=>'Registro elettronico','grades'=>'Valutazioni','communications'=>'Comunicazioni','colloqui'=>'Colloqui','modules'=>'Gestioni scolastiche','search'=>'Ricerca','security'=>'Sicurezza account','admin'=>'Gestione scuola'];
 layout($pageTitles[$page]??'Oggi',$body,$user,$memberships,$context,false,$superadmin,$superadmin?platform_tenants($pdo,$config):[]);

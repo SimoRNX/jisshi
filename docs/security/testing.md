@@ -1,6 +1,6 @@
 # Sicurezza e test automatici
 
-Questo documento descrive i controlli tecnici di Jisshi 0.3.1 e come verificarli. I controlli aiutano la preparazione ad audit e valutazioni privacy/sicurezza, ma **non garantiscono conformità GDPR né certificazione ISO/IEC 27001**. Servono anche contratti, DPIA, procedure, formazione, gestione incidenti e verifiche indipendenti.
+Questo documento descrive i controlli tecnici correnti di Jisshi e come verificarli. I controlli aiutano la preparazione ad audit e valutazioni privacy/sicurezza, ma **non garantiscono conformità GDPR né certificazione ISO/IEC 27001**. Servono anche contratti, DPIA, procedure, formazione, gestione incidenti e verifiche indipendenti.
 
 ## Controlli applicativi
 
@@ -14,7 +14,7 @@ Questo documento descrive i controlli tecnici di Jisshi 0.3.1 e come verificarli
 - Installer con validazione server-side, blocco dopo configurazione, errori generici, storage con protezioni Apache/IIS e credenziali demo mostrate solo se la demo è stata attivata.
 - Token cron lungo, accettato solo via POST e header `X-Jisshi-Cron`, confrontato con `hash_equals`.
 - Import CSV limitato a 2 MB/5000 studenti, transazionale e validato; export CSV protetto da formula injection.
-- Restore limitato a 10 MB/100000 righe, con whitelist di tabelle/colonne e valori scalari; le colonne malevole vengono rifiutate prima della cancellazione dei dati.
+- Restore con whitelist di tabelle/colonne, valori scalari, checksum, allegati verificati e limiti dimensionali; colonne o allegati malevoli vengono rifiutati prima della sostituzione dei dati.
 - Errori utente generici; nei log tecnici viene registrato solo il tipo di errore, senza password, token o dettagli SQL.
 - Audit per login, assegnazione ruoli, registro, import, backup, export e restore, senza registrare password o token.
 
@@ -70,13 +70,13 @@ La password è solo per il database di test e non deve essere riutilizzata in pr
 
 ## Rischi residui prima di dati reali
 
-- MFA/passkey e recupero account sicuro non sono ancora implementati.
-- Backup JSON non è cifrato: va conservato in un luogo protetto e, in produzione, cifrato con gestione chiavi separata.
+- MFA TOTP, passkey, codici recupero e sessioni revocabili sono implementati; restano da verificare su dispositivi/browser reali e con tecnologie assistive.
+- Backup JSON può essere cifrato AES-256-GCM con passphrase; copie separate, custodia chiavi e prove operative restano responsabilità organizzativa.
 - Servono penetration test indipendente, test su hosting reali, backup/ripristino operativi, monitoraggio e procedure di incidente.
 - SPID/CIE, conservazione documentale, protocollo e integrazioni ministeriali richiedono fasi dedicate.
 - Su shared hosting senza HTTPS o con storage nella document root, la protezione dipende anche dalla configurazione del provider.
 
-## Suite 0.3.1
+## Suite corrente
 
 `php tests/run.php` avvia MariaDB e server PHP temporanei e verifica, tra l'altro:
 
@@ -101,3 +101,13 @@ Esito locale aggiornato a ogni release con conteggio riportato nella pull reques
 - Codici di recupero monouso hashati, sessioni registrate e revocabili, MFA TOTP cifrata.
 - Manifest installabile, icone generate localmente, service worker versionato con cache limitata ad asset statici e pagina offline; pagine autenticate e API non vengono memorizzate.
 - Sottoscrizioni push predisposte con chiavi VAPID generate localmente e payload generici senza dati sensibili.
+
+
+## API, webhook, backup e ricerca
+
+- API v1 sola lettura: OpenAPI, scope `read`/`reports`, scadenza e revoca token, rate limit per token, paginazione e filtri tenant.
+- Webhook HTTPS firmati HMAC SHA-256, segreto cifrato e mostrato una sola volta, coda con retry, payload minimi e rifiuto di host interni/indirizzi privati alla consegna.
+- Archivio unico con contenuto allegati gestionali entro 20 MB, checksum su tabelle e allegati, verifica senza ripristino, registro operazioni e politica retention/RPO/RTO.
+- Ripristino tenant con nuovi nomi storage per gli allegati e revoca token/webhook del tenant; ripristino completo con revoca token, webhook, sessioni, recovery e push preesistenti.
+- Ricerca globale e scadenze dashboard filtrate per tenant, ruolo, studente/classe visibili e visibilità record.
+- Postura sicurezza superadmin con PHP, HTTPS, estensioni, storage, manutenzione, MFA/passkey, librerie locali e ultimo backup; penetration test, hosting reali, ACN e ISO restano evidenze esterne.
