@@ -54,13 +54,13 @@ Code e attività programmate sono persistite in MySQL. Possono essere attivate d
 
 Ogni integrazione esterna passa da un adattatore dedicato con credenziali per tenant, idempotenza, ritentativi, registro trasmissioni, errori visibili e disattivazione senza bloccare il registro.
 
-## Piattaforma, tenant e superadmin (0.1.1)
+## Piattaforma, tenant e superadmin
 
 L'installazione parte da una **piattaforma vuota**: un solo database MySQL, schema/settings/manutenzione e un superadmin globale in `platform_roles`. I tenant/scuole nascono dopo, solo per azione del superadmin, con stato `active`, `suspended` o `archived` e flag `is_demo`.
 
 Il contesto tenant continua a essere determinato lato server dalla membership attiva. Scuole sospese/archiviate non sono selezionabili dagli utenti tenant. Il superadmin gestisce tenant e sistema senza membership automatica nelle scuole.
 
-Migrazione da 0.1.0: `create_schema()` applica migrazioni idempotenti, aggiunge `platform_roles` e colonne tenant/identità mancanti, marca l'eventuale demo esistente e promuove a superadmin l'identità dell'audit `installed` (in alternativa il primo amministratore scuola) senza duplicazioni o perdita dati.
+Migrazione da schema precedente: `create_schema()` applica migrazioni idempotenti, aggiunge `platform_roles` e colonne tenant/identità mancanti, marca l'eventuale demo esistente e promuove a superadmin l'identità dell'audit `installed` (in alternativa il primo amministratore scuola) senza duplicazioni o perdita dati.
 
 ## Requisiti funzionali e normativi
 

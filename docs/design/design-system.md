@@ -66,7 +66,7 @@ Obiettivo WCAG 2.2 AA: contrasto, focus visibile, etichette, messaggi di errore 
 
 Asset leggeri e precompilati, immagini ottimizzate, caricamento progressivo e cache controllata. Nessuna build o dipendenza pesante sul server condiviso.
 
-## Interfaccia leggera 0.1.1
+## Interfaccia
 
 Restyling sostanziale ma leggero, con asset separati nel pacchetto: Bootstrap 5.3.8 e sprite Bootstrap Icons locali senza CDN, design system Jisshi sopra Bootstrap, nessuna immagine decorativa pesante:
 

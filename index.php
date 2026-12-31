@@ -6,7 +6,7 @@ declare(strict_types=1);
  * da GitHub Releases, poi delega a app/application.php. Gestisce anche
  * aggiornamenti superadmin, staging, backup file e rollback.
  */
-const JISSHI_BOOTSTRAP_VERSION = '0.2.0';
+const JISSHI_BOOTSTRAP_VERSION = '0.1.0';
 const JISSHI_GITHUB_REPO = 'SimoRNX/jisshi';
 const JISSHI_ROOT = __DIR__;
 const JISSHI_APP_FILE = __DIR__ . '/app/application.php';
@@ -88,7 +88,7 @@ function jb_require_superadmin(): array {
         if ($exists('platform_roles')) {
             $s = $pdo->prepare('SELECT COUNT(*) FROM ' . jb_table($config, 'platform_roles') . " WHERE identity_id=? AND role='superadmin'"); $s->execute([$identityId]); $allowed = (int)$s->fetchColumn() > 0;
         } elseif ($exists('audit')) {
-            // Compatibilità 0.1.0 monofile: chi ha installato diventa superadmin alla migrazione.
+            // Compatibilità con installazioni precedenti in un unico file: chi ha installato diventa superadmin alla migrazione.
             $s = $pdo->prepare('SELECT COUNT(*) FROM ' . jb_table($config, 'audit') . " WHERE identity_id=? AND action='installed'"); $s->execute([$identityId]); $allowed = (int)$s->fetchColumn() > 0;
             if (!$allowed && $exists('memberships')) { $s = $pdo->prepare('SELECT COUNT(*) FROM ' . jb_table($config, 'memberships') . " WHERE identity_id=? AND role='admin'"); $s->execute([$identityId]); $allowed = (int)$s->fetchColumn() > 0; }
         }

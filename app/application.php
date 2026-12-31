@@ -8,7 +8,7 @@ declare(strict_types=1);
  * funzioni PHP modulari e CSS/JS/Bootstrap sono asset separati in public/.
  */
 
-const JISSHI_VERSION = '0.2.0';
+const JISSHI_VERSION = '0.1.0';
 const JISSHI_ROOT = __DIR__ . '/..';
 const CONFIG_FILE = JISSHI_ROOT . '/jisshi-config.php';
 
@@ -134,7 +134,7 @@ function column_exists(PDO $pdo, array $config, string $tableName, string $colum
 }
 
 function migrate_schema(PDO $pdo, array $config): void {
-    // Migrazione idempotente 0.1.0 -> 0.1.1: aggiunge solo ciò che manca.
+    // Migrazione idempotente dello schema precedente: aggiunge solo ciò che manca.
     $columns = [
         ['identities','is_demo',"ALTER TABLE " . table($config,'identities') . " ADD COLUMN is_demo TINYINT(1) NOT NULL DEFAULT 0"],
         ['tenants','status',"ALTER TABLE " . table($config,'tenants') . " ADD COLUMN status VARCHAR(30) NOT NULL DEFAULT 'active'"],
@@ -146,7 +146,7 @@ function migrate_schema(PDO $pdo, array $config): void {
     foreach ($columns as [$tableName,$column,$sql]) {
         if (!column_exists($pdo,$config,$tableName,$column)) $pdo->exec($sql);
     }
-    // Le due scuole demo create dalla 0.1.0 vengono marcate come demo solo se
+    // Le scuole demo create da uno schema precedente vengono marcate come demo solo se
     // la demo era attiva e nome/codice corrispondono esattamente.
     if (setting($pdo,$config,'demo_enabled') === '1') {
         $stmt=$pdo->prepare('UPDATE '.table($config,'tenants').' SET is_demo=1 WHERE (code=? AND name=?) OR (code=? AND name=?)');
@@ -161,7 +161,7 @@ function ensure_superadmin(PDO $pdo, array $config): void {
     if ($count > 0) return;
     $identityCount=(int)$pdo->query('SELECT COUNT(*) FROM '.table($config,'identities'))->fetchColumn();
     if ($identityCount === 0) return; // Piattaforma nuova: lo crea l'installer.
-    // Installazioni 0.1.0: promuovi chi ha installato, altrimenti il primo
+    // Installazioni con schema precedente: promuovi chi ha installato, altrimenti il primo
     // amministratore scolastico. Nessun dato viene cancellato o duplicato.
     $candidate=null;
     $stmt=$pdo->query('SELECT identity_id FROM '.table($config,'audit')." WHERE action='installed' AND identity_id IS NOT NULL ORDER BY id ASC LIMIT 1");
@@ -180,7 +180,7 @@ function ensure_superadmin(PDO $pdo, array $config): void {
     if ($candidate) {
         $stmt=$pdo->prepare('INSERT IGNORE INTO '.table($config,'platform_roles').' (identity_id,role,created_at) VALUES (?,?,?)');
         $stmt->execute([$candidate,'superadmin',now()]);
-        audit($pdo,$config,null,$candidate,'superadmin_migrated','Migrazione automatica da Jisshi 0.1.0');
+        audit($pdo,$config,null,$candidate,'superadmin_migrated','Migrazione automatica da schema precedente');
     }
 }
 
@@ -573,7 +573,7 @@ function process_jobs(PDO $pdo, array $config, int $limit = 20, int $budgetSecon
         $lock->execute([date('Y-m-d H:i:s', time() + 120), $job['id'], now()]);
         if ($lock->rowCount() === 0) continue;
         try {
-            // Nella 0.1 i job registrano manutenzione e notifiche interne.
+            // Nella versione 0.1.0 i job registrano manutenzione e notifiche interne.
             $done = $pdo->prepare('UPDATE ' . table($config, 'jobs') . ' SET status="done", locked_until=NULL, last_error=NULL WHERE id=?');
             $done->execute([$job['id']]);
             $processed++;
