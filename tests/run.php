@@ -77,8 +77,11 @@ function http(string $method, string $url, ?string $cookieJar = null, array $fie
     if ($cookieJar) { $args[] = '-b'; $args[] = $cookieJar; $args[] = '-c'; $args[] = $cookieJar; }
     foreach ($headers as $header) { $args[] = '-H'; $args[] = $header; }
     foreach ($fields as $key => $value) {
-        if ($files) { $args[] = '-F'; $args[] = $key . '=' . $value; }
-        else { $args[] = '--data-urlencode'; $args[] = $key . '=' . $value; }
+        foreach ((array)$value as $item) {
+            $fieldName = is_array($value) ? $key . '[]' : $key;
+            if ($files) { $args[] = '-F'; $args[] = $fieldName . '=' . $item; }
+            else { $args[] = '--data-urlencode'; $args[] = $fieldName . '=' . $item; }
+        }
     }
     foreach ($files as $key => $path) { $args[] = '-F'; $args[] = $key . '=@' . $path; }
     $args[] = $url;

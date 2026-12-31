@@ -9,8 +9,8 @@ declare(strict_types=1);
  */
 
 const JISSHI_VERSION = '0.2.0';
-const JISSHI_ROOT = __DIR__ . '/..';
-const CONFIG_FILE = JISSHI_ROOT . '/jisshi-config.php';
+if (!defined('JISSHI_ROOT')) define('JISSHI_ROOT', __DIR__ . '/..');
+if (!defined('CONFIG_FILE')) define('CONFIG_FILE', JISSHI_ROOT . '/jisshi-config.php');
 
 function h(mixed $value): string { return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8'); }
 function redirect(string $url): never { header('Location: ' . $url); exit; }
@@ -850,7 +850,7 @@ function overlaps(?string $aFrom,?string $aTo,?string $bFrom,?string $bTo): bool
 }
 function pagination_params(): array {
     $page=max(1,(int)($_GET['p']??1));
-    $perPage=in_array((int)($_GET['per_page']??25),[25,50,100],true)?(int)$_GET['per_page']:25;
+    $requestedPerPage=(int)($_GET['per_page']??25);$perPage=in_array($requestedPerPage,[25,50,100],true)?$requestedPerPage:25;
     return [$page,$perPage,($page-1)*$perPage];
 }
 function pagination_html(string $pageName,int $total,int $page,int $perPage,array $params=[]): string {
@@ -1041,7 +1041,8 @@ function apply_school_preset(PDO $pdo,array $config,int $tenantId,int $campusId,
         for($grade=1;$grade<=$preset['years'];$grade++){
             foreach($sections as $section){
                 $name=$grade.'ª '.$section;
-                if(fetch_one($pdo,'SELECT id FROM '.table($config,'classes').' WHERE tenant_id=? AND academic_year_id=? AND campus_id=? AND name=?',[$tenantId,$yearId,$campusId,$name])){$existingClasses++;continue;}
+                $existingClass=fetch_one($pdo,'SELECT id FROM '.table($config,'classes').' WHERE tenant_id=? AND name=? AND (academic_year_id=? OR academic_year_id IS NULL) AND (campus_id=? OR campus_id IS NULL) ORDER BY id LIMIT 1',[$tenantId,$name,$yearId,$campusId]);
+                if($existingClass){execute_sql($pdo,'UPDATE '.table($config,'classes').' SET campus_id=?,academic_year_id=?,level=?,section=?,level_code=?,grade_year=?,study_track_code=?,study_track_name=?,capacity=COALESCE(capacity,?),search_name=?,updated_at=? WHERE tenant_id=? AND id=?',[$campusId,$yearId,$preset['label'],$section,$levelCode,$grade,$trackCode,$trackName,$capacity,normalize_search($name.' '.$preset['label'].' '.($trackName??'')),now(),$tenantId,(int)$existingClass['id']]);$existingClasses++;continue;}
                 execute_sql($pdo,'INSERT INTO '.table($config,'classes').' (tenant_id,campus_id,academic_year_id,code,name,level,section,group_type,level_code,grade_year,study_track_code,study_track_name,status,capacity,search_name,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                     [$tenantId,$campusId,$yearId,$grade.$section,$name,$preset['label'],$section,'class',$levelCode,$grade,$trackCode,$trackName,'active',$capacity,normalize_search($name.' '.$preset['label'].' '.($trackName??'')),now(),now()]);$createdClasses++;
             }

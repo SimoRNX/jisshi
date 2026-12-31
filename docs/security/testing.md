@@ -76,7 +76,7 @@ La password è solo per il database di test e non deve essere riutilizzata in pr
 - SPID/CIE, conservazione documentale, protocollo e integrazioni ministeriali richiedono fasi dedicate.
 - Su shared hosting senza HTTPS o con storage nella document root, la protezione dipende anche dalla configurazione del provider.
 
-## Suite 0.2.0 — 133 controlli
+## Suite 0.2.0 — 152 controlli
 
 `php tests/run.php` avvia MariaDB e server PHP temporanei e verifica, tra l'altro:
 
@@ -88,4 +88,4 @@ La password è solo per il database di test e non deve essere riutilizzata in pr
 - migrazione da schema precedente con dati preservati, promozione a superadmin e idempotenza;
 - controlli strutturali UI leggera/responsive e assenza asset esterni pesanti.
 
-Esito locale 0.2.0: **133 controlli superati**.
+Esito locale 0.2.0: **152 controlli superati**.
