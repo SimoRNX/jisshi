@@ -11,6 +11,7 @@ Aree disponibili: segreteria e fascicoli; scrutini, esami e certificazioni; incl
 - Aree sensibili limitate ai ruoli autorizzati; minimizzazione dei dati e divieto operativo di inserire dati non necessari.
 - Creazione sempre in bozza e transizioni di stato sequenziali controllate; annullamento/archiviazione e riapertura da archiviato sono espliciti.
 - Collegamenti strutturati a studente, classe, plesso e materia, validati nel tenant attivo; campi specifici per area salvati come metadati strutturati.
+- Elementi verticali strutturati per area con tipo, stato, soggetto, periodo, scadenza, importo/quantità, riferimento e dettagli; riepilogo completati e controlli di coerenza per pagamenti parziali e ore PCTO.
 - Dettaglio record con partecipanti, presa visione, firma elettronica semplice, documenti protetti con checksum/classificazione/retention e storico workflow.
 - Allegati conservati in storage non pubblico, massimo 10 MB, formati consentiti verificati dal contenuto e download solo dopo controllo permessi.
 - Inclusione forzata a visibilità riservata; record pubblicati visibili a famiglia/studente solo se collegati allo studente o alla classe autorizzata.
