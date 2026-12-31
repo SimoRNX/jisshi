@@ -49,6 +49,6 @@ Le migrazioni da 0.1.2 e 0.2.0 sono additive e idempotenti: percorsi testuali di
 
 I periodi di valutazione generano bozze di pagella per classe dalle valutazioni pubblicate e dalle assenze registrate. Proposte per materia, competenze, esito, comportamento e giudizio globale restano in bozza fino ad approvazione; la pubblicazione a studente e famiglia è un'azione separata e registrata in audit.
 
-Oltre al backup completo piattaforma è disponibile il backup selettivo di una singola scuola con manifest, conteggi, checksum e cifratura opzionale. Il ripristino tenant richiede anteprima e conferma forte, salva uno snapshot pre-ripristino, rimappa identità e relazioni e non modifica gli altri tenant. L'amministratore scuola può esportare solo il proprio tenant; il ripristino è riservato al superadmin.
+Il backup principale è sempre un unico archivio piattaforma con manifest tenant, conteggi, checksum e cifratura opzionale. Il superadmin può ripristinare l'intera piattaforma oppure un solo tenant indicando il codice meccanografico dopo anteprima e conferma forte; vengono salvati snapshot pre-ripristino e rimappate identità e relazioni senza modificare gli altri tenant. I backup selettivi esistenti restano leggibili in compatibilità.
 
 Il pannello piattaforma controlla periodicamente la release ufficiale Jisshi e segnala al superadmin versione disponibile, data, note, impatto, backup e rollback, con azioni di aggiornamento o rinvio.

@@ -979,7 +979,7 @@ function process_jobs(PDO $pdo, array $config, int $limit = 20, int $budgetSecon
         $lock->execute([date('Y-m-d H:i:s', time() + 120), $job['id'], now()]);
         if ($lock->rowCount() === 0) continue;
         try {
-            if(($job['type']??'')==='reference_check')reference_check_updates($pdo,$config,null,false); if(($job['type']??'')==='reference_process'){$payload=json_decode((string)($job['payload']??'{}'),true);$meta=reference_process_staging_chunk($pdo,$config,(string)($payload['code']??''),null,10000,8);if(($meta['phase']??'')!=='ready')execute_sql($pdo,'INSERT INTO '.table($config,'jobs').' (type,payload,run_at,status,created_at) VALUES (?,?,?,?,?)',['reference_process',json_encode(['code'=>$payload['code']]),now(),'pending',now()]);elseif(reference_update_mode($pdo,$config)==='auto')reference_apply_staged($pdo,$config,(string)$payload['code'],null);} if(($job['type']??'')==='app_update_check')app_update_check($pdo,$config,null);
+            if(($job['type']??'')==='reference_check')reference_check_updates($pdo,$config,null,false); if(($job['type']??'')==='reference_process'){$payload=json_decode((string)($job['payload']??'{}'),true);$meta=reference_process_staging_chunk($pdo,$config,(string)($payload['code']??''),null,10000,8);if(($meta['phase']??'')!=='ready')execute_sql($pdo,'INSERT INTO '.table($config,'jobs').' (type,payload,run_at,status,created_at) VALUES (?,?,?,?,?)',['reference_process',json_encode(['code'=>$payload['code']]),now(),'pending',now()]);elseif(reference_update_mode($pdo,$config)==='auto')reference_apply_staged($pdo,$config,(string)$payload['code'],null);} if(($job['type']??'')==='app_update_check')app_update_check($pdo,$config,null); if(($job['type']??'')==='integration_delivery'){ $payload=json_decode((string)($job['payload']??'{}'),true); integration_process_delivery($pdo,$config,is_array($payload)?$payload:[]); }
             $done = $pdo->prepare('UPDATE ' . table($config, 'jobs') . ' SET status="done", locked_until=NULL, last_error=NULL WHERE id=?');
             $done->execute([$job['id']]);
             $processed++;
@@ -2300,14 +2300,14 @@ function colloqui_page(PDO $pdo, array $config, array $user, array $context): st
 
 function platform_page(PDO $pdo, array $config, array $user): string {
     require_superadmin($pdo,$config,$user);
-    $platformView=(string)($_GET['view']??'overview'); if(!in_array($platformView,['overview','schools','references','demo','system'],true))$platformView='overview';
+    $platformView=(string)($_GET['view']??'overview'); if(!in_array($platformView,['overview','schools','references','demo','integrations','system'],true))$platformView='overview';
     $tenants=fetch_all($pdo,'SELECT t.*, COUNT(DISTINCT m.identity_id) users, COUNT(DISTINCT s.id) students FROM '.table($config,'tenants').' t LEFT JOIN '.table($config,'memberships').' m ON m.tenant_id=t.id LEFT JOIN '.table($config,'students').' s ON s.tenant_id=t.id GROUP BY t.id ORDER BY t.is_demo ASC,t.name');
     $demo=array_values(array_filter($tenants,fn($t)=>(int)$t['is_demo']===1));
     $tenantLevels=[];foreach(fetch_all($pdo,'SELECT tenant_id,level_code FROM '.table($config,'tenant_levels').' WHERE status=\'active\' ORDER BY tenant_id,level_code') as $row)$tenantLevels[(int)$row['tenant_id']][]=$row['level_code'];
     $tenantCampuses=[];foreach(fetch_all($pdo,'SELECT * FROM '.table($config,'campuses').' ORDER BY tenant_id,is_primary DESC,name') as $row)$tenantCampuses[(int)$row['tenant_id']][]=$row;
     $mode=setting($pdo,$config,'cron_mode')?:($config['cron_mode']??'none');
     $last=setting($pdo,$config,'last_maintenance')?:'mai';
-    $body=flash_html().invite_flash_html().'<header class="page-heading"><div class="eyebrow">Area piattaforma</div><h1>Piattaforma</h1><p class="lead">Gestisci scuole, demo e sistema. Il superadmin non entra automaticamente nei dati didattici delle scuole.</p><p class="context-line">Piattaforma · Superadmin · Area: '.h(['overview'=>'Panoramica','schools'=>'Scuole','references'=>'Riferimenti ministeriali','demo'=>'Demo','system'=>'Sistema e backup'][$platformView]).'</p></header>'.app_update_banner($pdo,$config).tabs_html('platform',$platformView,['overview'=>'Panoramica','schools'=>'Scuole','references'=>'Riferimenti','demo'=>'Demo','system'=>'Sistema e backup']);
+    $body=flash_html().invite_flash_html().'<header class="page-heading"><div class="eyebrow">Area piattaforma</div><h1>Piattaforma</h1><p class="lead">Gestisci scuole, demo e sistema. Il superadmin non entra automaticamente nei dati didattici delle scuole.</p><p class="context-line">Piattaforma · Superadmin · Area: '.h(['overview'=>'Panoramica','schools'=>'Scuole','references'=>'Riferimenti ministeriali','demo'=>'Demo','integrations'=>'Integrazioni','system'=>'Sistema e backup'][$platformView]).'</p></header>'.app_update_banner($pdo,$config).tabs_html('platform',$platformView,['overview'=>'Panoramica','schools'=>'Scuole','references'=>'Riferimenti','demo'=>'Demo','integrations'=>'Integrazioni','system'=>'Sistema e backup']);
     if (!$tenants) {
         $body.='<section class="empty-state" data-area="overview"><span class="pill">Primo avvio</span><h2 class="mt-3">Piattaforma vuota, pronta per la prima scuola.</h2><p>Nessun dato didattico è presente. Crea la prima istituzione oppure installa una demo separata con dati inventati.</p>'
             .'<div class="choice-grid"><article class="choice"><h3>Crea una scuola</h3><p>Configura istituzione, codice, tipologia, plessi e amministratore scolastico.</p><a class="btn primary" href="#schools">Crea scuola</a></article>'
@@ -2442,7 +2442,24 @@ function platform_page(PDO $pdo, array $config, array $user): string {
     $base=(is_https()?'https':'http').'://'.$host.($_SERVER['SCRIPT_NAME']??'/index.php');
     $installedManifest=is_file(JISSHI_ROOT.'/jisshi-storage/installed-release.json') ? json_decode((string)file_get_contents(JISSHI_ROOT.'/jisshi-storage/installed-release.json'),true) : null;
     $installedVersion=is_array($installedManifest) ? (string)($installedManifest['version']??JISSHI_VERSION) : JISSHI_VERSION;
+    if($platformView==='integrations'){
+        $body.='<section class="section" data-area="integrations"><h2>Integrazioni esterne</h2><p>Adapter predisposti con configurazione guidata, ambienti mock/sandbox, validazione tracciati, code, retry e audit. Nessuna integrazione è dichiarata conforme o accreditata: le funzioni restano non attive finché accreditamenti, contratti, credenziali e verifiche esterne non sono completati.</p><div class="alert info">Le credenziali sono cifrate in storage protetto e non vengono mostrate in chiaro né registrate in audit. In assenza dei requisiti esterni sono disponibili solo mock, validazione e fallback manuali/export.</div>';
+        foreach(integration_definitions() as $code=>$def){
+            $cfg=integration_config($pdo,$config,$code);$status=integration_status($cfg,$def);
+            $body.='<article class="card panel mt-3"><h3>'.h($def['name']).'</h3><p>'.h($def['purpose']).'</p><p><span class="pill">'.h($status).'</span> <span class="pill">Tipologie: '.h(implode(', ',$def['school_types'])).'</span> <span class="pill">Fallback: '.h($def['fallback']).'</span></p><details><summary>Checklist accreditamento e documenti richiesti</summary><ul>';
+            foreach($def['checklist'] as $i=>$item)$body.='<li><label class="checkbox"><input type="checkbox" disabled'.(!empty($cfg['checklist'][$i])?' checked':'').'> '.h($item).'</label></li>';
+            $body.='</ul></details><form method="post" class="mt-3">'.csrf_field().'<input type="hidden" name="action" value="save_integration"><input type="hidden" name="integration" value="'.h($code).'"><div class="form"><label>Ambiente<select name="environment"><option value="mock"'.(($cfg['environment']??'mock')==='mock'?' selected':'').'>Mock locale</option><option value="sandbox"'.(($cfg['environment']??'')==='sandbox'?' selected':'').'>Sandbox/test esterno</option><option value="production"'.(($cfg['environment']??'')==='production'?' selected':'').'>Produzione (solo dopo accreditamento)</option></select></label><label>Feature flag tipologie scuola<input name="school_types" value="'.h(implode(',',(array)($cfg['school_types']??$def['school_types']))).'" placeholder="statale,paritaria,privata"></label>';
+            foreach($def['fields'] as $field=>$label)$body.='<label>'.h($label).'<input name="field_'.h($field).'" type="'.(str_contains($field,'secret')||str_contains($field,'password')||str_contains($field,'key')?'password':'text').'" autocomplete="off" placeholder="'.(!empty($cfg['fields'][$field])?'Configurato (mascherato)':'Non configurato').'"></label>';
+            $body.='</div><fieldset><legend>Checklist completata</legend>';
+            foreach($def['checklist'] as $i=>$item)$body.='<label class="checkbox"><input type="checkbox" name="checklist[]" value="'.$i.'"'.(!empty($cfg['checklist'][$i])?' checked':'').'> '.h($item).'</label>';
+            $body.='</fieldset><div class="actions"><span class="muted">Lascia vuoti i segreti per mantenerli invariati.</span><button class="btn secondary">Salva configurazione cifrata</button></div></form><form method="post" class="mt-3">'.csrf_field().'<input type="hidden" name="action" value="test_integration"><input type="hidden" name="integration" value="'.h($code).'"><label>Tracciato di prova JSON<textarea name="payload" rows="3">'.h(json_encode($def['sample'],JSON_UNESCAPED_UNICODE)).'</textarea></label><div class="actions"><span class="muted">Validazione locale e accodamento mock; nessun invio esterno senza requisiti completati.</span><button class="btn secondary">Valida e accoda mock</button></div></form></article>';
+        }
+        $body.='</section>';
+    }
     $tenantOptions='';foreach($tenants as $t)$tenantOptions.='<option value="'.(int)$t['id'].'">'.h($t['name'].' · '.((int)$t['is_demo']?'Demo':'Scuola').' · '.tenant_status_label($t['status'])).'</option>';
+    $platformBackupPreview='';$ppreview=$_SESSION['platform_backup_preview']??null;
+    if($ppreview){$m=$ppreview['manifest'];$opts='';$rows='';foreach((array)($m['tenants']??[]) as $t){$opts.='<option value="'.h($t['code']??'').'">'.h(($t['code']??'').' · '.($t['name']??'')).'</option>';$rows.='<li><strong>'.h($t['code']??'').'</strong> · '.h($t['name']??'').' · '.h($t['type']??'').' · '.h($t['status']??'').'</li>';}
+      $platformBackupPreview='<div class="alert info"><strong>Anteprima archivio unico</strong><br>Versione: '.h($m['version']??'').' · Creato: '.h($m['created_at']??'').' · Checksum: <code>'.h(substr((string)($m['checksum']??''),0,24)).'…</code><ul>'.$rows.'</ul><p>Indica il codice meccanografico del solo tenant da ripristinare. Gli altri tenant restano invariati; prima viene salvato uno snapshot pre-ripristino per rollback.</p><form method="post">'.csrf_field().'<input type="hidden" name="action" value="confirm_platform_tenant_restore"><div class="form"><label>Codice meccanografico tenant<select name="mechanographic_code" required>'.$opts.'</select></label><label>Conferma forte<input name="confirm_text" placeholder="RIPRISTINA CODICE" required autocomplete="off"></label></div><div class="actions"><span class="muted">Esempio: RIPRISTINA RMIC000001</span><button class="btn danger">Ripristina solo questo tenant</button></div></form></div>';}
     $tenantBackupPreview='';$preview=$_SESSION['tenant_backup_preview']??null;
     if($preview){$m=$preview['manifest'];$counts='';foreach((array)($m['counts']??[]) as $k=>$v)if($v)$counts.='<span class="pill">'.h($k).': '.(int)$v.'</span> ';
       $tenantBackupPreview='<div class="alert info"><strong>Anteprima ripristino tenant</strong><br>Origine: '.h(($m['tenant']['name']??'').' ('.($m['tenant']['code']??'').')').' · Versione: '.h($m['version']??'').' · Creato: '.h($m['created_at']??'').'<br>Checksum: <code>'.h(substr((string)($m['checksum']??''),0,24)).'…</code><div class="meta">'.$counts.'</div><p>Sarà sostituita solo la scuola di destinazione selezionata. Prima viene salvato uno snapshot pre-ripristino per rollback.</p><form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="confirm_tenant_backup"><label>Conferma forte<input name="confirm_text" placeholder="RIPRISTINA TENANT" required autocomplete="off"></label><button class="btn danger">Ripristina solo questa scuola</button></form></div>';}
@@ -2458,11 +2475,12 @@ function platform_page(PDO $pdo, array $config, array $user): string {
         .'<div class="action-row"><form method="post">'.csrf_field().'<input type="hidden" name="action" value="run_maintenance"><button class="btn primary">Esegui manutenzione ora</button></form>'
         .'<form method="post" action="?route=backup">'.csrf_field().'<button class="btn secondary">Scarica backup completo</button></form></div>'
         .'<form method="post" class="mt-4"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="set_cron_mode"><label>Modalità manutenzione<select name="cron_mode"><option value="none"'.($mode==='none'?' selected':'').'>Senza cron</option><option value="cronjob"'.($mode==='cronjob'?' selected':'').'>cron-job.org</option><option value="hosting"'.($mode==='hosting'?' selected':'').'>Cron hosting</option></select></label></div><div class="actions"><span></span><button class="btn secondary">Salva modalità</button></div></form>'
-        .'<h3>Backup selettivo per scuola</h3><p>Esporta o ripristina una sola scuola senza toccare gli altri tenant. Il file contiene manifest, conteggi e checksum; la passphrase facoltativa applica cifratura AES-256-GCM.</p>'
-        .'<form method="post" action="?route=tenant_backup_export"><div class="form">'.csrf_field().'<label>Scuola<select name="tenant_id">'.$tenantOptions.'</select></label><label>Passphrase cifratura facoltativa<input type="password" name="passphrase" autocomplete="new-password" placeholder="Almeno 12 caratteri"></label></div><div class="actions"><span class="muted">Le password degli account non sono incluse nel backup tenant.</span><button class="btn secondary">Scarica backup scuola</button></div></form>'
-        .'<form method="post" enctype="multipart/form-data" class="mt-4"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="preview_tenant_backup"><label>Scuola di destinazione<select name="tenant_id">'.$tenantOptions.'</select></label><label>File backup tenant<input type="file" name="backup" accept="application/json,.json" required></label><label>Passphrase se cifrato<input type="password" name="passphrase" autocomplete="current-password"></label></div><div class="actions"><span class="muted">Prima viene mostrata un’anteprima; nessun dato viene sostituito in questa fase.</span><button class="btn secondary">Anteprima ripristino tenant</button></div></form>'
-        .$tenantBackupPreview
-        .'<h3>Ripristino backup completo piattaforma</h3><form method="post" enctype="multipart/form-data">'.csrf_field().'<input type="hidden" name="action" value="restore_backup"><label>File backup JSON<input type="file" name="backup" accept="application/json,.json" required></label><label class="checkbox mt-3"><input type="checkbox" name="confirm" value="1" required> Confermo: i dati attuali verranno sostituiti</label><div class="actions"><span></span><button class="btn danger">Ripristina backup</button></div></form></section>';
+        .'<h3>Archivio unico piattaforma</h3><p>Il backup è sempre un unico archivio piattaforma con manifest tenant, conteggi e checksum. Dal medesimo archivio è possibile ripristinare l’intera piattaforma oppure un solo tenant indicando il codice meccanografico.</p>'
+        .'<form method="post" action="?route=backup"><div class="form">'.csrf_field().'<label>Passphrase cifratura facoltativa<input type="password" name="passphrase" autocomplete="new-password" placeholder="Almeno 12 caratteri"></label></div><div class="actions"><span class="muted">Archivio unico; passphrase facoltativa AES-256-GCM.</span><button class="btn secondary">Scarica archivio unico piattaforma</button></div></form>'
+        .'<form method="post" enctype="multipart/form-data" class="mt-4"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="preview_platform_backup"><label>Archivio unico piattaforma<input type="file" name="backup" accept="application/json,.json" required></label><label>Passphrase se cifrato<input type="password" name="passphrase" autocomplete="current-password"></label></div><div class="actions"><span class="muted">Anteprima tenant contenuti; nessun dato sostituito in questa fase.</span><button class="btn secondary">Anteprima archivio unico</button></div></form>'
+        .$platformBackupPreview
+        .'<details class="mt-4"><summary>Compatibilità: backup selettivi esistenti</summary><p>I backup tenant creati in precedenza restano leggibili per ripristino selettivo. Il flusso principale è archivio unico con ripristino per codice meccanografico.</p><form method="post" enctype="multipart/form-data"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="preview_tenant_backup"><label>Scuola di destinazione<select name="tenant_id">'.$tenantOptions.'</select></label><label>File backup tenant esistente<input type="file" name="backup" accept="application/json,.json" required></label><label>Passphrase se cifrato<input type="password" name="passphrase" autocomplete="current-password"></label></div><div class="actions"><span></span><button class="btn secondary">Anteprima backup selettivo esistente</button></div></form>'.$tenantBackupPreview.'</details>'
+        .'<h3>Ripristino completo dall’archivio unico</h3><form method="post" enctype="multipart/form-data">'.csrf_field().'<input type="hidden" name="action" value="restore_backup"><label>Archivio unico JSON<input type="file" name="backup" accept="application/json,.json" required></label><label>Passphrase se cifrato<input type="password" name="passphrase" autocomplete="current-password"></label><label class="checkbox mt-3"><input type="checkbox" name="confirm" value="1" required> Confermo: tutti i dati attuali verranno sostituiti</label><div class="actions"><span></span><button class="btn danger">Ripristina intera piattaforma</button></div></form></section>';
 
     $audit=fetch_all($pdo,'SELECT a.*,i.name identity_name,t.name tenant_name FROM '.table($config,'audit').' a LEFT JOIN '.table($config,'identities').' i ON i.id=a.identity_id LEFT JOIN '.table($config,'tenants').' t ON t.id=a.tenant_id ORDER BY a.created_at DESC LIMIT 30');
     $body.='<section class="section" data-area="system"><h2>Audit piattaforma</h2><div class="table-wrap"><table><thead><tr><th scope="col">Quando</th><th scope="col">Utente</th><th scope="col">Scuola</th><th scope="col">Azione</th><th scope="col">Dettagli</th></tr></thead><tbody>';
@@ -2633,6 +2651,36 @@ function handle_platform_action(PDO $pdo, array $config, array $user): void {
                 setting($pdo,$config,'cron_mode',$mode);
                 audit($pdo,$config,null,(int)$user['id'],'cron_mode_updated',$mode);
                 flash('Modalità manutenzione aggiornata.'); redirect('?page=platform&view=system');
+            case 'save_integration':{
+                $code=(string)($_POST['integration']??'');$defs=integration_definitions();if(!isset($defs[$code]))throw new ValidationException('Integrazione non riconosciuta.');
+                $cfg=integration_config($pdo,$config,$code);$cfg['environment']=in_array($_POST['environment']??'',['mock','sandbox','production'],true)?$_POST['environment']:'mock';
+                $cfg['school_types']=array_values(array_intersect(['statale','paritaria','privata'],array_map('trim',explode(',',(string)($_POST['school_types']??'')))));
+                foreach($defs[$code]['fields'] as $field=>$label){$v=trim((string)($_POST['field_'.$field]??''));if($v!=='')$cfg['fields'][$field]=$v;}
+                $cfg['checklist']=[];foreach((array)($_POST['checklist']??[]) as $i)$cfg['checklist'][(int)$i]=true;
+                integration_save_config($pdo,$config,$code,$cfg);audit($pdo,$config,null,(int)$user['id'],'integration_config_saved',$code.':'.$cfg['environment']);
+                flash('Configurazione integrazione salvata cifrata. Stato: '.integration_status($cfg,$defs[$code]));redirect('?page=platform&view=integrations');}
+            case 'test_integration':{
+                $code=(string)($_POST['integration']??'');$payload=json_decode((string)($_POST['payload']??''),true);if(!is_array($payload))throw new ValidationException('Tracciato JSON non valido.');
+                $errors=integration_validate_payload($code,$payload);if($errors)throw new ValidationException('Tracciato non valido: '.implode('; ',$errors));
+                integration_queue($pdo,$config,$code,null,'mock_validation',$payload);audit($pdo,$config,null,(int)$user['id'],'integration_mock_queued',$code);
+                flash('Tracciato valido e lavoro mock accodato. Nessun invio esterno eseguito.');redirect('?page=platform&view=integrations');}
+            case 'preview_platform_backup':{
+                if(($_FILES['backup']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK)throw new ValidationException('Carica l’archivio unico piattaforma.');
+                if((int)($_FILES['backup']['size']??0)>50*1024*1024)throw new ValidationException('Archivio troppo grande: massimo 50 MB.');
+                try{$raw=json_decode((string)file_get_contents($_FILES['backup']['tmp_name']),true,512,JSON_THROW_ON_ERROR);}catch(JsonException){throw new ValidationException('Archivio backup non valido.');}
+                $payload=validate_platform_backup(tenant_backup_decrypt($raw,(string)($_POST['passphrase']??'')));
+                $dir=JISSHI_ROOT.'/jisshi-storage/backup-staging';if(!is_dir($dir))mkdir($dir,0770,true);@file_put_contents($dir.'/.htaccess',"Require all denied\nDeny from all\n");
+                $token=bin2hex(random_bytes(16));file_put_contents($dir.'/'.$token.'.json',json_encode($payload,JSON_UNESCAPED_UNICODE),LOCK_EX);@chmod($dir.'/'.$token.'.json',0600);
+                $_SESSION['platform_backup_preview']=['token'=>$token,'manifest'=>['version'=>$payload['version']??'','created_at'=>$payload['created_at']??'','tenants'=>$payload['tenants']??[],'counts'=>$payload['counts']??[],'checksum'=>$payload['checksum']??'']];
+                audit($pdo,$config,null,(int)$user['id'],'platform_backup_preview',count($payload['tenants']??[]).' tenant');flash('Anteprima archivio unico pronta: seleziona il codice meccanografico da ripristinare.');redirect('?page=platform&view=system');}
+            case 'confirm_platform_tenant_restore':{
+                $preview=$_SESSION['platform_backup_preview']??null;if(!$preview)throw new ValidationException('Nessuna anteprima archivio unico attiva.');
+                $code=strtoupper(trim((string)($_POST['mechanographic_code']??'')));if($code==='')throw new ValidationException('Indica il codice meccanografico del tenant da ripristinare.');
+                if(trim((string)($_POST['confirm_text']??''))!=='RIPRISTINA '.$code)throw new ValidationException('Scrivi RIPRISTINA '.$code.' per confermare.');
+                $file=JISSHI_ROOT.'/jisshi-storage/backup-staging/'.preg_replace('/[^a-f0-9]/','',(string)$preview['token']).'.json';
+                $payload=json_decode((string)@file_get_contents($file),true);if(!is_array($payload))throw new ValidationException('Anteprima archivio non più disponibile.');
+                $result=restore_platform_tenant_by_code($pdo,$config,$payload,$code,(int)$user['id']);@unlink($file);unset($_SESSION['platform_backup_preview']);
+                flash('Tenant '.$code.' ripristinato dall’archivio unico; altri tenant preservati. Snapshot pre-ripristino: '.$result['rollback']);redirect('?page=platform&view=schools#school-'.$result['tenant_id']);}
             case 'preview_tenant_backup':
                 $tenantId=(int)($_POST['tenant_id']??0); if(!fetch_one($pdo,'SELECT id FROM '.table($config,'tenants').' WHERE id=?',[$tenantId]))throw new ValidationException('Scuola non trovata.');
                 if(($_FILES['backup']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK)throw new ValidationException('Carica un file backup tenant.');
@@ -2653,10 +2701,10 @@ function handle_platform_action(PDO $pdo, array $config, array $user): void {
             case 'restore_backup':
                 if(empty($_POST['confirm'])) throw new ValidationException('Conferma di ripristino mancante.');
                 if(empty($_FILES['backup']['tmp_name'])||!is_uploaded_file($_FILES['backup']['tmp_name'])||($_FILES['backup']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK) throw new ValidationException('File backup non ricevuto.');
-                if((int)($_FILES['backup']['size']??0)>10*1024*1024) throw new ValidationException('Backup troppo grande: massimo 10 MB.');
+                if((int)($_FILES['backup']['size']??0)>50*1024*1024) throw new ValidationException('Archivio troppo grande: massimo 50 MB.');
                 try { $data=json_decode((string)file_get_contents($_FILES['backup']['tmp_name']),true,64,JSON_THROW_ON_ERROR); }
                 catch(JsonException) { throw new ValidationException('Backup non valido.'); }
-                if(!is_array($data)||($data['app']??'')!=='jisshi'||!isset($data['tables'])||!is_array($data['tables'])) throw new ValidationException('Backup non valido.');
+                if(!is_array($data))throw new ValidationException('Archivio non valido.');$data=validate_platform_backup(tenant_backup_decrypt($data,(string)($_POST['passphrase']??'')));
                 restore_backup($pdo,$config,$data['tables']);
                 create_schema($pdo,$config);
                 audit($pdo,$config,null,(int)$user['id'],'backup_restored','');
@@ -2684,7 +2732,7 @@ function admin_page(PDO $pdo, array $config, array $user, array $context): strin
         .'<article class="tile"><small>Versione</small><strong>'.JISSHI_VERSION.'</strong><p>Backup completo e sistema: solo superadmin.</p></article></div>';
     if(can_manage($context))$body.=tabs_html('admin',$view,['overview'=>'Panoramica','imports'=>'Importazioni','quality'=>'Qualità dati','audit'=>'Registro attività']);
     if(!can_manage($context)) return $body;
-    if($view==='overview'&&$context['role']==='admin')$body.='<section class="section"><h2>Backup della scuola</h2><p>Scarica un backup selettivo di questa sola scuola, con manifest e checksum. Il ripristino tenant è riservato al superadmin dopo anteprima e conferma forte.</p><form method="post" action="?route=tenant_backup_export" class="inline-form">'.csrf_field().'<input type="hidden" name="tenant_id" value="'.$tenant.'"><label>Passphrase cifratura facoltativa<input type="password" name="passphrase" autocomplete="new-password" placeholder="Almeno 12 caratteri"></label><button class="btn secondary">Scarica backup scuola</button></form></section>';
+    if($view==='overview'&&$context['role']==='admin')$body.='<section class="section"><h2>Backup</h2><p>Il backup è un unico archivio piattaforma gestito dal superadmin. In caso di necessità il superadmin può ripristinare questa sola scuola indicando il suo codice meccanografico, preservando gli altri tenant.</p></section>';
     if($view==='imports'){
         $preview=$_SESSION['import_preview']??null;
         $body.='<section class="section"><h2>Importazione CSV studenti</h2><p class="muted">Intestazioni supportate: <code>nome;cognome;classe;data_nascita;codice;email</code>. Separatore punto e virgola o virgola. Prima della conferma viene mostrata un’anteprima con errori e duplicati; nessuna scrittura avviene durante la verifica.</p>'
@@ -3375,7 +3423,7 @@ function tenant_backup_encrypt(array $payload,string $passphrase): array {
     $salt=random_bytes(16);$iv=random_bytes(12);$key=hash_pbkdf2('sha256',$passphrase,$salt,210000,32,true);$tag='';
     $cipher=openssl_encrypt(json_encode($payload,JSON_UNESCAPED_UNICODE),'aes-256-gcm',$key,OPENSSL_RAW_DATA,$iv,$tag);
     if($cipher===false)throw new ValidationException('Cifratura backup non riuscita.');
-    return ['app'=>'jisshi','scope'=>'tenant','encrypted'=>true,'version'=>JISSHI_VERSION,'created_at'=>now(),'tenant'=>$payload['tenant'],'counts'=>$payload['counts'],'checksum'=>$payload['checksum'],'kdf'=>'pbkdf2-sha256-210000','salt'=>base64_encode($salt),'iv'=>base64_encode($iv),'tag'=>base64_encode($tag),'ciphertext'=>base64_encode($cipher)];
+    return ['app'=>'jisshi','scope'=>$payload['scope']??'tenant','encrypted'=>true,'version'=>JISSHI_VERSION,'created_at'=>now(),'tenant'=>$payload['tenant']??null,'tenants'=>$payload['tenants']??[],'counts'=>$payload['counts'],'checksum'=>$payload['checksum'],'kdf'=>'pbkdf2-sha256-210000','salt'=>base64_encode($salt),'iv'=>base64_encode($iv),'tag'=>base64_encode($tag),'ciphertext'=>base64_encode($cipher)];
 }
 function tenant_backup_decrypt(array $data,string $passphrase): array {
     if(empty($data['encrypted']))return $data;
@@ -3426,6 +3474,100 @@ function restore_tenant_backup(PDO $pdo,array $config,array $data,int $targetTen
     create_schema($pdo,$config);backfill_registry($pdo,$config);
     return basename($rollbackFile);
 }
+
+function integration_definitions(): array {
+    $base=['statale','paritaria','privata'];
+    return [
+      'sidi_ans'=>['name'=>'SIDI / Anagrafe Nazionale Studenti','purpose'=>'Flussi anagrafe studenti, iscrizioni e trasferimenti verso sistemi ministeriali.','school_types'=>['statale','paritaria'],'fields'=>['endpoint'=>'Endpoint','client_id'=>'Client ID','client_secret'=>'Client secret','school_code'=>'Codice meccanografico'],'checklist'=>['Accreditamento/abilitazione ente','Credenziali ambiente test','Validazione tracciati ufficiali','Referente privacy e sicurezza','Procedura fallback manuale'],'fallback'=>'Export CSV/XML e caricamento manuale','sample'=>['school_code'=>'RMIC000001','student_ref'=>'STU-001','operation'=>'enrollment']],
+      'identity_gateway'=>['name'=>'Gateway Identità SPID / CIE / eIDAS','purpose'=>'Accesso federato tramite gateway identità e provider accreditati.','school_types'=>$base,'fields'=>['issuer'=>'Issuer','client_id'=>'Client ID','client_secret'=>'Client secret','redirect_uri'=>'Redirect URI'],'checklist'=>['Registrazione servizio','Metadata e certificati','Verifica SPID/CIE/eIDAS','Test attributi minimi','Informativa e registro trattamenti'],'fallback'=>'Account locale con invito monouso','sample'=>['subject_ref'=>'USER-001','assurance'=>'substantial']],
+      'pago_in_rete_pagopa'=>['name'=>'Pago in Rete / pagoPA','purpose'=>'Avvisi di pagamento, riconciliazione e ricevute.','school_types'=>$base,'fields'=>['endpoint'=>'Endpoint','creditor_code'=>'Codice ente creditore','api_key'=>'API key','iban'=>'IBAN'],'checklist'=>['Adesione ente creditore','Configurazione tassonomie','Test avvisi e ricevute','Riconciliazione contabile','Procedura rimborsi'],'fallback'=>'Export avvisi e riconciliazione manuale','sample'=>['amount_cents'=>1000,'reason'=>'Quota','payer_ref'=>'STU-001']],
+      'pec'=>['name'=>'PEC','purpose'=>'Invio e ricezione posta elettronica certificata con ricevute.','school_types'=>$base,'fields'=>['host'=>'Host PEC','username'=>'Utente PEC','password'=>'Password PEC','address'=>'Indirizzo PEC'],'checklist'=>['Casella PEC attiva','Credenziali e limiti invio','Conservazione ricevute','Protocollo collegato','Procedura emergenza'],'fallback'=>'Export messaggio e invio manuale da casella PEC','sample'=>['to'=>'destinatario@pec.example','subject'=>'Comunicazione','body'=>'Testo']],
+      'firma'=>['name'=>'Firma elettronica','purpose'=>'Firma documenti e verbali tramite fornitore qualificato o firma locale.','school_types'=>$base,'fields'=>['endpoint'=>'Endpoint','client_id'=>'Client ID','client_secret'=>'Client secret'],'checklist'=>['Contratto fornitore','Identificazione firmatari','Test firma e verifica','Conservazione evidenze','Procedura revoca'],'fallback'=>'Firma autografa digitalizzata e caricamento documento','sample'=>['document_ref'=>'DOC-001','signer_ref'=>'USER-001']],
+      'conservazione'=>['name'=>'Conservazione digitale','purpose'=>'Versamento pacchetti documentali a conservatore accreditato.','school_types'=>$base,'fields'=>['endpoint'=>'Endpoint','client_id'=>'Client ID','client_secret'=>'Client secret'],'checklist'=>['Contratto conservatore','Manuale conservazione','Classi documentali e retention','Test pacchetti versamento','Procedura esibizione'],'fallback'=>'Export pacchetto documentale con manifest e checksum','sample'=>['document_ref'=>'DOC-001','retention_years'=>10]],
+      'sdi'=>['name'=>'Sistema di Interscambio (SdI)','purpose'=>'Fatturazione elettronica attiva/passiva e notifiche SdI.','school_types'=>['paritaria','privata'],'fields'=>['endpoint'=>'Endpoint','vat'=>'Partita IVA','api_key'=>'API key','recipient_code'=>'Codice destinatario'],'checklist'=>['Canale accreditato o intermediario','Validazione FatturaPA','Test notifiche','Conservazione fatture','Procedura scarti'],'fallback'=>'Export XML FatturaPA e invio manuale/intermediario','sample'=>['invoice_ref'=>'FT-001','amount_cents'=>10000,'vat'=>'01234567890']],
+      'anpr_pdnd'=>['name'=>'ANPR / PDND','purpose'=>'Verifiche anagrafiche e servizi interoperabilità tramite PDND.','school_types'=>['statale','paritaria'],'fields'=>['endpoint'=>'Endpoint PDND','client_id'=>'Client ID','key_id'=>'Key ID','private_key'=>'Chiave privata'],'checklist'=>['Adesione PDND','Finalità e base giuridica','Chiavi e voucher','Test e-service','DPIA e minimizzazione'],'fallback'=>'Verifica documentale manuale','sample'=>['fiscal_code_hash'=>'hash','purpose'=>'enrollment']],
+      'google_workspace'=>['name'=>'Google Workspace','purpose'=>'Provisioning account, gruppi e classi.','school_types'=>$base,'fields'=>['domain'=>'Dominio','client_id'=>'Client ID','client_secret'=>'Client secret','admin_email'=>'Admin delegato'],'checklist'=>['Console admin','OAuth e scope minimi','Test provisioning','Policy account minori','Procedura disattivazione'],'fallback'=>'Export CSV utenti/gruppi','sample'=>['email'=>'utente@scuola.example','group'=>'classe-1a']],
+      'microsoft_365'=>['name'=>'Microsoft 365','purpose'=>'Provisioning account, gruppi e team classe.','school_types'=>$base,'fields'=>['tenant_id'=>'Tenant ID','client_id'=>'Client ID','client_secret'=>'Client secret'],'checklist'=>['App registration','Consenso admin','Scope minimi','Test provisioning','Procedura disattivazione'],'fallback'=>'Export CSV utenti/gruppi','sample'=>['email'=>'utente@scuola.example','group'=>'classe-1a']],
+      'moodle'=>['name'=>'Moodle','purpose'=>'Sincronizzazione corsi, iscrizioni e ruoli didattici.','school_types'=>$base,'fields'=>['endpoint'=>'Endpoint Moodle','token'=>'Token web service'],'checklist'=>['Web service abilitato','Token con capability minime','Test corsi/iscrizioni','Mapping ruoli','Procedura disallineamento'],'fallback'=>'Export CSV corsi e iscrizioni','sample'=>['course_ref'=>'CORSO-001','user_ref'=>'USER-001','role'=>'student']],
+    ];
+}
+function integration_crypt_key(array $config): string { return hash('sha256',(string)($config['app_key']??'jisshi'),true); }
+function integration_config(PDO $pdo,array $config,string $code): array {
+    $raw=setting($pdo,$config,'integration_config_'.$code);if(!$raw)return ['environment'=>'mock','school_types'=>integration_definitions()[$code]['school_types']??[],'fields'=>[],'checklist'=>[]];
+    $data=json_decode($raw,true);if(!is_array($data)||empty($data['ciphertext']))return ['environment'=>'mock','fields'=>[],'checklist'=>[]];
+    $plain=openssl_decrypt(base64_decode((string)$data['ciphertext']),'aes-256-gcm',integration_crypt_key($config),OPENSSL_RAW_DATA,base64_decode((string)$data['iv']),base64_decode((string)$data['tag']));
+    $cfg=$plain===false?null:json_decode($plain,true);return is_array($cfg)?$cfg:['environment'=>'mock','fields'=>[],'checklist'=>[]];
+}
+function integration_save_config(PDO $pdo,array $config,string $code,array $cfg): void {
+    $iv=random_bytes(12);$tag='';$cipher=openssl_encrypt(json_encode($cfg,JSON_UNESCAPED_UNICODE),'aes-256-gcm',integration_crypt_key($config),OPENSSL_RAW_DATA,$iv,$tag);
+    if($cipher===false)throw new ValidationException('Cifratura configurazione integrazione non riuscita.');
+    setting($pdo,$config,'integration_config_'.$code,json_encode(['iv'=>base64_encode($iv),'tag'=>base64_encode($tag),'ciphertext'=>base64_encode($cipher)]));
+}
+function integration_status(array $cfg,array $def): string {
+    $complete=count(array_filter((array)($cfg['checklist']??[])))>=count($def['checklist']);
+    $configured=true;foreach($def['fields'] as $f=>$l)if(empty($cfg['fields'][$f]))$configured=false;
+    if(($cfg['environment']??'mock')==='mock')return 'Mock disponibile · non attivo esternamente';
+    if(!$complete)return 'In attesa accreditamento/documenti';
+    if(!$configured)return 'Checklist completa · credenziali mancanti';
+    if(($cfg['environment']??'')==='sandbox')return 'Sandbox configurata · verifica esterna richiesta';
+    return 'Pronto per verifica finale · attivazione subordinata a evidenze esterne';
+}
+function integration_validate_payload(string $code,array $payload): array {
+    $defs=integration_definitions();if(!isset($defs[$code]))return ['integrazione sconosciuta'];$errors=[];
+    foreach($defs[$code]['sample'] as $k=>$v)if(!array_key_exists($k,$payload)||$payload[$k]===''||$payload[$k]===null)$errors[]='campo obbligatorio '.$k;
+    if(isset($payload['amount_cents'])&&(!is_int($payload['amount_cents'])||$payload['amount_cents']<=0))$errors[]='amount_cents deve essere intero positivo';
+    if(isset($payload['email'])&&!filter_var($payload['email'],FILTER_VALIDATE_EMAIL))$errors[]='email non valida';
+    return $errors;
+}
+function integration_queue(PDO $pdo,array $config,string $code,?int $tenantId,string $operation,array $payload): int {
+    $errors=integration_validate_payload($code,$payload);if($errors)throw new ValidationException(implode('; ',$errors));
+    $safe=['integration'=>$code,'tenant_id'=>$tenantId,'operation'=>$operation,'payload_hash'=>hash('sha256',json_encode($payload,JSON_UNESCAPED_UNICODE)),'mode'=>'mock','attempt'=>0];
+    execute_sql($pdo,'INSERT INTO '.table($config,'jobs').' (type,payload,run_at,status,created_at) VALUES (?,?,?,?,?)',['integration_delivery',json_encode($safe),now(),'pending',now()]);
+    return (int)$pdo->lastInsertId();
+}
+function integration_process_delivery(PDO $pdo,array $config,array $payload): void {
+    $code=(string)($payload['integration']??'');$cfg=integration_config($pdo,$config,$code);$def=integration_definitions()[$code]??null;if(!$def)throw new ValidationException('Adapter integrazione sconosciuto.');
+    if(($cfg['environment']??'mock')!=='mock'&&str_contains(integration_status($cfg,$def),'attesa'))throw new ValidationException('Integrazione non attiva: requisiti esterni incompleti.');
+    audit($pdo,$config,isset($payload['tenant_id'])?(int)$payload['tenant_id']:null,null,'integration_mock_processed',$code.':'.($payload['operation']??''));
+}
+function platform_backup_data(PDO $pdo,array $config): array {
+    $tables=[];$counts=[];foreach(backup_tables() as $name){$rows=fetch_all($pdo,'SELECT * FROM '.table($config,$name));$allowed=backup_columns()[$name]??[];$tables[$name]=array_map(fn($r)=>array_intersect_key($r,array_flip($allowed)),$rows);$counts[$name]=count($rows);}
+    $tenants=[];foreach($tables['tenants']??[] as $t)$tenants[]=['id'=>(int)$t['id'],'code'=>$t['code'],'name'=>$t['name'],'type'=>$t['type'],'status'=>$t['status'],'is_demo'=>(int)$t['is_demo']];
+    $payload=['app'=>'jisshi','scope'=>'platform','version'=>JISSHI_VERSION,'created_at'=>now(),'tenants'=>$tenants,'counts'=>$counts,'tables'=>$tables];
+    $payload['checksum']=hash('sha256',json_encode($tables,JSON_UNESCAPED_UNICODE));return $payload;
+}
+function validate_platform_backup(array $data): array {
+    if(($data['app']??'')!=='jisshi'||empty($data['tables'])||!is_array($data['tables']))throw new ValidationException('Archivio unico non valido.');
+    if(isset($data['checksum'])&&!hash_equals((string)$data['checksum'],hash('sha256',json_encode($data['tables'],JSON_UNESCAPED_UNICODE))))throw new ValidationException('Checksum archivio unico non valido.');
+    if(empty($data['tenants'])&&!empty($data['tables']['tenants'])){$data['tenants']=array_map(fn($t)=>['id'=>(int)$t['id'],'code'=>$t['code'],'name'=>$t['name'],'type'=>$t['type'],'status'=>$t['status'],'is_demo'=>(int)($t['is_demo']??0)],$data['tables']['tenants']);}
+    return $data;
+}
+function tenant_payload_from_platform(array $platform,string $code): array {
+    $platform=validate_platform_backup($platform);$tenant=null;foreach($platform['tables']['tenants']??[] as $t)if(strtoupper((string)$t['code'])===strtoupper($code))$tenant=$t;
+    if(!$tenant)throw new ValidationException('Codice meccanografico '.$code.' non presente nell’archivio unico.');
+    $sourceId=(int)$tenant['id'];$tables=[];$counts=[];
+    foreach(tenant_backup_tables() as $name){
+        if($name==='tenants')$rows=[$tenant];
+        elseif($name==='communication_reads'){ $ids=array_map(fn($c)=>(int)$c['id'],array_filter($platform['tables']['communications']??[],fn($c)=>(int)($c['tenant_id']??0)===$sourceId));$rows=array_values(array_filter($platform['tables']['communication_reads']??[],fn($r)=>in_array((int)$r['communication_id'],$ids,true))); }
+        else $rows=array_values(array_filter($platform['tables'][$name]??[],fn($r)=>(int)($r['tenant_id']??0)===$sourceId));
+        $tables[$name]=$rows;$counts[$name]=count($rows);
+    }
+    $identityIds=[];foreach($tables as $rows)foreach($rows as $r)foreach(['identity_id','teacher_id','author_id','approved_by','created_by','actor_id'] as $col)if(!empty($r[$col]))$identityIds[(int)$r[$col]]=true;
+    $tables['identities']=array_values(array_filter($platform['tables']['identities']??[],fn($i)=>isset($identityIds[(int)$i['id']])));foreach($tables['identities'] as &$i)unset($i['password_hash']);unset($i);
+    $counts['identities']=count($tables['identities']);
+    $payload=['app'=>'jisshi','scope'=>'tenant','version'=>$platform['version']??JISSHI_VERSION,'created_at'=>$platform['created_at']??now(),'tenant'=>['id'=>$sourceId,'name'=>$tenant['name'],'code'=>$tenant['code'],'type'=>$tenant['type'],'status'=>$tenant['status'],'is_demo'=>(int)$tenant['is_demo']],'counts'=>$counts,'tables'=>$tables];
+    $payload['checksum']=hash('sha256',json_encode($tables,JSON_UNESCAPED_UNICODE));return $payload;
+}
+function restore_platform_tenant_by_code(PDO $pdo,array $config,array $platform,string $code,int $actorId): array {
+    $payload=tenant_payload_from_platform($platform,$code);
+    $target=fetch_one($pdo,'SELECT * FROM '.table($config,'tenants').' WHERE UPPER(code)=?', [strtoupper($code)]);
+    if(!$target){execute_sql($pdo,'INSERT INTO '.table($config,'tenants').' (code,name,type,status,is_demo,created_at,updated_at) VALUES (?,?,?,?,?,?,?)',[$code,$payload['tenant']['name'],$payload['tenant']['type'],$payload['tenant']['status'],(int)$payload['tenant']['is_demo'],now(),now()]);$targetId=(int)$pdo->lastInsertId();}
+    else $targetId=(int)$target['id'];
+    $rollback=restore_tenant_backup($pdo,$config,$payload,$targetId,$actorId);
+    audit($pdo,$config,$targetId,$actorId,'platform_tenant_restored_by_code',$code);
+    return ['tenant_id'=>$targetId,'rollback'=>$rollback];
+}
+
 
 function restore_backup(PDO $pdo,array $config,array $tables): void {
     $allowed=backup_columns(); $total=0;
@@ -3588,13 +3730,10 @@ if($route==='tenant_backup_export'){
 if($route==='backup'){
     require_superadmin($pdo,$config,$user);
     if(($_SERVER['REQUEST_METHOD']??'GET')!=='POST'){http_response_code(405);header('Allow: POST');exit('Metodo non consentito.');}
-    require_csrf(); audit($pdo,$config,null,(int)$user['id'],'backup_downloaded','');
-    $tables=[];
-    foreach(backup_tables() as $name){$rows=fetch_all($pdo,'SELECT * FROM '.table($config,$name));$allowed=backup_columns()[$name]??[];$tables[$name]=array_map(fn($r)=>array_intersect_key($r,array_flip($allowed)),$rows);}
-    header('Content-Type: application/json; charset=utf-8');
-    header('Content-Disposition: attachment; filename="jisshi-backup-'.date('Ymd-His').'.json"');
-    echo json_encode(['app'=>'jisshi','version'=>JISSHI_VERSION,'created_at'=>now(),'tables'=>$tables],JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE);
-    exit;
+    require_csrf();$payload=platform_backup_data($pdo,$config);$pass=(string)($_POST['passphrase']??'');if($pass!=='')$payload=tenant_backup_encrypt($payload,$pass);
+    audit($pdo,$config,null,(int)$user['id'],'platform_backup_downloaded',$pass!==''?'encrypted':'plain');
+    header('Content-Type: application/json; charset=utf-8');header('Content-Disposition: attachment; filename="jisshi-platform-backup-'.date('Ymd-His').'.json"');
+    echo json_encode($payload,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE);exit;
 }
 
 if($route==='export_students'){
@@ -3612,7 +3751,7 @@ if($route==='export_students'){
 
 if($_SERVER['REQUEST_METHOD']==='POST'){
     $postedAction=(string)($_POST['action']??'');
-    $platformActions=['create_school','update_school','create_tenant_campus','set_tenant_primary_campus','check_app_update','snooze_app_update','set_reference_update_mode','check_reference_updates','update_reference','apply_reference_update','rollback_reference','install_demo','remove_demo','run_maintenance','set_cron_mode','preview_tenant_backup','confirm_tenant_backup','restore_backup','import_reference'];
+    $platformActions=['create_school','update_school','create_tenant_campus','set_tenant_primary_campus','check_app_update','snooze_app_update','set_reference_update_mode','check_reference_updates','update_reference','apply_reference_update','rollback_reference','install_demo','remove_demo','run_maintenance','set_cron_mode','save_integration','test_integration','preview_platform_backup','confirm_platform_tenant_restore','preview_tenant_backup','confirm_tenant_backup','restore_backup','import_reference'];
     if(in_array($postedAction,$platformActions,true) || $platformMode){
         handle_platform_action($pdo,$config,$user);
     }
