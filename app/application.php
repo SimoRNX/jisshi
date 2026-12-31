@@ -364,44 +364,84 @@ function remove_demo(PDO $pdo, array $config): int {
     }
 }
 
+function icon(string $name): string {
+    $allowed = ['house','building','people','journal-text','gear','download','upload','shield-check','arrow-repeat','check-circle','exclamation-triangle','box-arrow-right'];
+    if (!in_array($name, $allowed, true)) $name = 'house';
+    return '<svg class="jisshi-icon" aria-hidden="true" focusable="false"><use href="public/assets/vendor/bootstrap-icons/bootstrap-icons.svg#bi-'.$name.'"></use></svg>';
+}
+
 function layout(string $title, string $body, ?array $user = null, ?array $memberships = null, ?array $context = null, bool $platform = false, bool $superadmin = false): void {
-    $nav = '';
+    $shell = '';
+    $bodyClass = $user ? 'app-page' : 'public-page';
     if ($user) {
         $page = (string)($_GET['page'] ?? ($platform ? 'platform' : 'dashboard'));
         $links = $platform
-            ? ['platform'=>'Piattaforma','platform-schools'=>'Scuole','platform-demo'=>'Demo','platform-system'=>'Sistema']
-            : ['dashboard'=>'Oggi','lessons'=>'Registro','classes'=>'Classi','people'=>'Persone','grades'=>'Valutazioni','communications'=>'Comunicazioni','colloqui'=>'Colloqui','admin'=>'Gestione'];
+            ? [
+                'platform' => ['Panoramica', 'house', '?page=platform'],
+                'platform-schools' => ['Scuole', 'building', '?page=platform#schools'],
+                'platform-demo' => ['Demo', 'people', '?page=platform#demo'],
+                'platform-system' => ['Sistema', 'gear', '?page=platform#system'],
+            ]
+            : [
+                'dashboard' => ['Oggi', 'house', '?page=dashboard'],
+                'lessons' => ['Registro', 'journal-text', '?page=lessons'],
+                'classes' => ['Classi', 'building', '?page=classes'],
+                'people' => ['Persone', 'people', '?page=people'],
+                'grades' => ['Valutazioni', 'check-circle', '?page=grades'],
+                'communications' => ['Comunicazioni', 'journal-text', '?page=communications'],
+                'colloqui' => ['Colloqui', 'people', '?page=colloqui'],
+                'admin' => ['Gestione', 'gear', '?page=admin'],
+            ];
+        if (!$platform) {
+            // Navigazione coerente con il ruolo nel contesto selezionato.
+            $role = (string)($context['role'] ?? '');
+            $hiddenByRole = [
+                'parent' => ['classes', 'people', 'admin'],
+                'student' => ['classes', 'people', 'admin'],
+                'teacher' => ['admin'],
+            ];
+            foreach ($hiddenByRole[$role] ?? [] as $hiddenKey) unset($links[$hiddenKey]);
+        }
         $navLinks = '';
-        foreach ($links as $key=>$label) {
-            $href = str_starts_with($key,'platform') ? '?page=platform#'.substr($key,9) : '?page='.$key;
-            $active = ($platform && $key==='platform') || (!$platform && $page===$key) ? ' class="active"' : '';
-            $navLinks .= '<a'.$active.' href="'.h($href).'">'.h($label).'</a>';
+        foreach ($links as $key => [$label, $icon, $href]) {
+            $active = ($platform && $key === 'platform') || (!$platform && $page === $key);
+            $navLinks .= '<a'.($active ? ' class="active" aria-current="page"' : '').' href="'.h($href).'">'.icon($icon).'<span>'.h($label).'</span></a>';
         }
         $options = '';
-        if ($superadmin) $options .= '<option value="0"'.($platform?' selected':'').'>Piattaforma · Superadmin</option>';
+        if ($superadmin) $options .= '<option value="0"'.($platform ? ' selected' : '').'>Piattaforma · Superadmin</option>';
         foreach ($memberships ?? [] as $m) {
             if (($m['tenant_status'] ?? 'active') !== 'active') continue;
             $selected = !$platform && $context && (int)$context['id'] === (int)$m['id'] ? ' selected' : '';
             $options .= '<option value="'.(int)$m['id'].'"'.$selected.'>'.h($m['tenant_name'].' · '.role_label($m['role'])).'</option>';
         }
-        $contextLabel = $platform ? 'Area piattaforma' : h(($context['tenant_name'] ?? 'Scuola').' · '.role_label($context['role'] ?? ''));
-        $nav = '<header class="topbar-app"><a class="brand" href="'.($platform?'?page=platform':'?page=dashboard').'"><span class="mark">J</span><span>Jisshi</span></a>'
-            . '<div class="top-context">'.$contextLabel.'</div>'
-            . '<form method="post" class="context-form">' . csrf_field()
-            . '<input type="hidden" name="action" value="switch_context"><label class="sr-only" for="context-select">Contesto</label><select id="context-select" name="membership_id" data-autosubmit>'.$options.'</select></form>'
-            . '<div class="user-chip"><strong>'.h($user['name']).'</strong><span>'.h($user['email']).'</span></div>'
-            . '<form method="post">'.csrf_field().'<input type="hidden" name="action" value="logout"><button class="btn ghost" type="submit">Esci</button></form></header>'
-            . '<nav class="main-nav" aria-label="Navigazione principale">'.$navLinks.'</nav>';
+        $contextName = $platform ? 'Piattaforma Jisshi' : ($context['tenant_name'] ?? 'Scuola');
+        $contextRole = $platform ? 'Gestione scuole e sistema' : role_label($context['role'] ?? '');
+        $contextInitial = mb_strtoupper(mb_substr(trim((string)$contextName), 0, 1) ?: 'J');
+        $sectionLabel = $platform ? 'Piattaforma' : 'Scuola';
+        $logout = '<form method="post">'.csrf_field().'<input type="hidden" name="action" value="logout"><button class="btn ghost" type="submit">'.icon('box-arrow-right').'<span>Esci</span></button></form>';
+        $shell = '<div class="app-shell">'
+            . '<aside class="sidebar"><a class="brand" href="'.($platform ? '?page=platform' : '?page=dashboard').'"><span class="mark" aria-hidden="true">J</span><span>Jisshi</span></a>'
+            . '<div class="sidebar-section">'.h($sectionLabel).'</div>'
+            . '<nav class="main-nav" aria-label="Navigazione principale">'.$navLinks.'</nav>'
+            . '<div class="sidebar-account"><strong>'.h($user['name']).'</strong><span>'.h($contextRole).'</span>'.$logout.'</div></aside>'
+            . '<div class="app-main"><header class="topbar-app">'
+            . '<div class="mobile-brand"><a class="brand" href="'.($platform ? '?page=platform' : '?page=dashboard').'"><span class="mark" aria-hidden="true">J</span><span>Jisshi</span></a></div>'
+            . '<div class="context-summary"><span class="context-avatar" aria-hidden="true">'.h($contextInitial).'</span><div><strong>'.h($contextName).'</strong><span>'.h($contextRole).'</span></div></div>'
+            . '<form method="post" class="context-form">'.csrf_field().'<input type="hidden" name="action" value="switch_context"><label class="sr-only" for="context-select">Scuola e ruolo</label><select id="context-select" name="membership_id" data-autosubmit aria-label="Scuola e ruolo">'.$options.'</select></form>'
+            . '<div class="mobile-logout">'.$logout.'</div></header>'
+            . '<main class="content" id="contenuto" tabindex="-1">'.$body.'</main></div>'
+            . '<nav class="mobile-nav" aria-label="Navigazione mobile">'.$navLinks.'</nav></div>';
     }
     echo '<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-        . '<title>'.h($title).' · Jisshi</title><link rel="manifest" href="?route=manifest"><meta name="theme-color" content="#5b5bd6">'
+        . '<title>'.h($title).' · Jisshi</title><meta name="description" content="Piattaforma scolastica open source per registro elettronico e servizi per istituzioni scolastiche.">'
+        . '<link rel="manifest" href="?route=manifest"><meta name="theme-color" content="#101c2e">'
         . '<link href="public/assets/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">'
-        . '<link href="public/assets/css/jisshi.css" rel="stylesheet"></head><body>'
-        . ($user ? $nav.'<main class="content container-fluid">'.$body.'</main>' : $body)
+        . '<link href="public/assets/css/jisshi.css" rel="stylesheet"></head><body class="'.$bodyClass.'">'
+        . '<a class="skip-link" href="#contenuto">Vai al contenuto</a>'
+        . ($user ? $shell : '<main id="contenuto" tabindex="-1">'.$body.'</main>')
         . '<script src="public/assets/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>'
         . '<script src="public/assets/js/jisshi.js"></script></body></html>';
 }
-
 
 function csrf_token(): string {
     if (empty($_SESSION['csrf'])) $_SESSION['csrf'] = token(24);
@@ -417,7 +457,7 @@ function flash(string $message, string $type = 'success'): void { $_SESSION['fla
 function flash_html(): string {
     if (empty($_SESSION['flash'])) return '';
     [$type,$message] = $_SESSION['flash']; unset($_SESSION['flash']);
-    return '<div class="alert '.h($type).'">'.h($message).'</div>';
+    return '<div class="alert '.h($type).'" role="'.($type === 'error' ? 'alert' : 'status').'">'.h($message).'</div>';
 }
 function role_label(string $role): string {
     return ['superadmin'=>'Superadmin','admin'=>'Amministratore scuola','secretary'=>'Segreteria','teacher'=>'Docente','parent'=>'Genitore/tutore','student'=>'Studente'][$role] ?? $role;
@@ -437,25 +477,37 @@ function installer_page(string $error = ''): void {
         $badge = $ok ? '<span class="badge">OK</span>' : (in_array($name,['Cron','HTTPS'],true) ? '<span class="badge warn">Facoltativo</span>' : '<span class="badge bad">Manca</span>');
         $checkHtml .= '<div class="check"><div><strong>'.h($name).'</strong><br><span>'.h($desc).'</span></div>'.$badge.'</div>';
     }
-    $body = '<div class="install-wrap"><header class="install-top"><div class="logo"><span class="mark">J</span> Jisshi</div><span class="pill">Versione '.JISSHI_VERSION.'</span></header>'
-        . '<section class="install-hero"><div class="eyebrow">Installazione</div><h1>Crea la tua piattaforma.</h1><p>L’installer crea una piattaforma vuota e il suo superadmin. Le scuole e l’eventuale demo si aggiungono dopo, solo dal superadmin.</p>'
-        . '<div class="steps-simple"><span>1 · Database</span><span>2 · Superadmin</span><span>3 · Piattaforma vuota</span></div></section>'
-        . '<section class="card panel"><h2>Database e superadmin</h2><p class="lead">Inserisci i dati MySQL dell’hosting e crea l’account che gestirà le scuole.</p>'
-        . ($error ? '<div class="alert error">'.h($error).'</div>' : '')
-        . '<div class="checks">'.$checkHtml.'</div>'
-        . '<form method="post">'.csrf_field().'<input type="hidden" name="action" value="install"><div class="form">'
-        . '<label>Host MySQL<input name="db_host" value="localhost" required></label>'
-        . '<label>Porta MySQL<input name="db_port" type="number" value="3306" required></label>'
+    $body = '<div class="install-shell">'
+        . '<aside class="install-aside"><div class="brand"><span class="mark" aria-hidden="true">J</span><span>Jisshi</span></div>'
+        . '<div class="aside-copy"><div class="eyebrow">Installazione guidata</div><h2>La piattaforma, pronta senza complessità.</h2>'
+        . '<p>Requisiti, database e account superadmin in un percorso breve e verificabile. Nessuna scuola viene creata durante l’installazione.</p></div>'
+        . '<ul class="aside-points"><li>'.icon('shield-check').'<span>Pacchetto verificato con checksum e manifest</span></li>'
+        . '<li>'.icon('building').'<span>Hosting condiviso PHP/MySQL</span></li>'
+        . '<li>'.icon('arrow-repeat').'<span>Manutenzione anche senza cron</span></li></ul></aside>'
+        . '<section class="install-main"><div class="install-panel">'
+        . '<div class="install-top"><span class="pill">Versione '.JISSHI_VERSION.'</span><span class="muted">Piattaforma inizialmente vuota</span></div>'
+        . '<div class="eyebrow">Configurazione</div><h1>Configura la piattaforma</h1>'
+        . '<p class="lead">Inserisci i dati del database e crea l’account che gestirà scuole, demo e aggiornamenti.</p>'
+        . '<ol class="progress-steps" aria-label="Avanzamento installazione"><li class="is-complete">1 · Requisiti</li><li class="is-current" aria-current="step">2 · Database</li><li>3 · Superadmin</li></ol>'
+        . ($error ? '<div class="alert error" role="alert">'.h($error).'</div>' : '')
+        . '<section class="card"><div class="form-section"><h2>Requisiti hosting</h2><p>Controlli disponibili prima della creazione della piattaforma.</p><div class="checks">'.$checkHtml.'</div></div>'
+        . '<form method="post">'.csrf_field().'<input type="hidden" name="action" value="install">'
+        . '<div class="form-section"><h2>Database</h2><p>Usa i dati MySQL forniti dall’hosting. Le credenziali non vengono mostrate di nuovo.</p><div class="form">'
+        . '<label>Host MySQL<input name="db_host" value="localhost" required autocomplete="off"></label>'
+        . '<label>Porta MySQL<input name="db_port" type="number" value="3306" required inputmode="numeric"></label>'
         . '<label>Nome database<input name="db_name" required autocomplete="off"></label>'
         . '<label>Utente database<input name="db_user" required autocomplete="off"></label>'
         . '<label>Password database<input name="db_pass" type="password" autocomplete="new-password"></label>'
-        . '<label>Prefisso tabelle<input name="db_prefix" value="jisshi_" pattern="[A-Za-z0-9_]+" required></label>'
-        . '<label>Manutenzione<select name="cron_mode"><option value="none">Senza cron — automatica</option><option value="cronjob">cron-job.org ogni 5 minuti</option><option value="hosting">Cron dell’hosting</option></select></label>'
+        . '<label>Prefisso tabelle<input name="db_prefix" value="jisshi_" pattern="[A-Za-z0-9_]+" required autocomplete="off"></label>'
+        . '<label class="full">Manutenzione<select name="cron_mode"><option value="none">Senza cron — automatica</option><option value="cronjob">cron-job.org ogni 5 minuti</option><option value="hosting">Cron dell’hosting</option></select><span class="field-help">La piattaforma resta utilizzabile anche senza cron configurato sul server.</span></label>'
+        . '</div></div>'
+        . '<div class="form-section"><h2>Superadmin</h2><p>Questo account gestisce scuole, demo, backup e aggiornamenti. Non accede automaticamente ai dati didattici.</p><div class="form">'
         . '<label>Nome superadmin<input name="superadmin_name" required autocomplete="name"></label>'
         . '<label>Email superadmin<input name="superadmin_email" type="email" required autocomplete="email"></label>'
-        . '<label>Password superadmin<input name="superadmin_password" type="password" minlength="12" required autocomplete="new-password"></label>'
-        . '</div><div class="alert info">Nessuna scuola e nessuna demo verranno create ora.</div>'
-        . '<div class="actions"><span class="muted">Al termine l’installatore verrà bloccato.</span><button class="btn primary" type="submit">Crea piattaforma vuota</button></div></form></section></div>';
+        . '<label class="full">Password superadmin<input name="superadmin_password" type="password" minlength="12" required autocomplete="new-password"><span class="field-help">Almeno 12 caratteri, con maiuscola, minuscola, numero e simbolo.</span></label>'
+        . '</div><div class="alert info">Nessuna scuola e nessuna demo verranno create ora.</div></div>'
+        . '<div class="actions"><span class="muted">Al termine l’installatore verrà bloccato.</span><button class="btn primary" type="submit">Crea piattaforma vuota</button></div></form></section>'
+        . '</div></section></div>';
     layout('Installazione', $body);
 }
 
@@ -550,15 +602,24 @@ function tenant_status_label(string $status): string {
 }
 
 function login_page(string $error = '', bool $demoEnabled = false): void {
-    $body = '<div class="login"><div class="logo" style="justify-content:center;margin-bottom:24px"><span class="mark">J</span> Jisshi</div><section class="card">'
-        . '<h1>Bentornato</h1><p class="lead">Un unico accesso per piattaforma, scuole e ruoli.</p>'
-        . ($error ? '<div class="alert error">'.h($error).'</div>' : '') . flash_html()
-        . '<form method="post">'.csrf_field().'<input type="hidden" name="action" value="login"><div class="form" style="grid-template-columns:1fr">'
-        . '<label>Email<input name="email" type="email" required autocomplete="email"></label>'
-        . '<label>Password<input name="password" type="password" required autocomplete="current-password"></label></div>'
-        . '<div class="actions"><button class="btn primary" type="submit" style="width:100%">Accedi</button></div></form>'
-        . ($demoEnabled ? '<div class="demo" style="margin-top:22px"><strong>Account demo — solo dati inventati</strong><br>admin@jisshi.local · docente@jisshi.local<br>genitore@jisshi.local · studente@jisshi.local<br>Password: <code>JisshiDemo2026!</code></div>' : '')
-        . '</section></div>';
+    $body = '<div class="auth-shell">'
+        . '<aside class="auth-aside"><div class="brand"><span class="mark" aria-hidden="true">J</span><span>Jisshi</span></div>'
+        . '<div class="aside-copy"><div class="eyebrow">Accesso unico</div><h2>Scuole e ruoli, in un unico posto.</h2>'
+        . '<p>Accedi una volta e passa da una scuola all’altra mantenendo separati permessi e contesto.</p></div>'
+        . '<ul class="aside-points"><li>'.icon('shield-check').'<span>Contesto scuola e ruolo sempre visibile</span></li>'
+        . '<li>'.icon('people').'<span>Un account per più istituzioni</span></li>'
+        . '<li>'.icon('journal-text').'<span>Registro e comunicazioni essenziali</span></li></ul></aside>'
+        . '<section class="auth-main"><div class="auth-panel"><div class="eyebrow">Jisshi</div><h1>Accedi</h1>'
+        . '<p class="lead">Usa l’account collegato alla piattaforma o alla tua scuola.</p>'
+        . '<section class="card" aria-label="Modulo di accesso">'
+        . ($error ? '<div class="alert error" role="alert">'.h($error).'</div>' : '') . flash_html()
+        . '<form method="post" class="auth-form">'.csrf_field().'<input type="hidden" name="action" value="login">'
+        . '<label>Email<input name="email" type="email" required autocomplete="email" inputmode="email"></label>'
+        . '<label>Password<input id="login-password" name="password" type="password" required autocomplete="current-password"></label>'
+        . '<button class="btn secondary" type="button" data-password-toggle="login-password" aria-pressed="false">Mostra</button>'
+        . '<button class="btn primary" type="submit">Accedi</button></form>'
+        . ($demoEnabled ? '<div class="demo mt-4"><strong>Account demo — solo dati inventati</strong><br>admin@jisshi.local · docente@jisshi.local<br>genitore@jisshi.local · studente@jisshi.local<br>Password: <code>JisshiDemo2026!</code></div>' : '')
+        . '</section></div></section></div>';
     layout('Accedi', $body);
 }
 
@@ -609,8 +670,12 @@ function execute_sql(PDO $pdo, string $sql, array $params = []): void {
 }
 
 function page_header(array $context, string $title, string $subtitle = ''): string {
-    return flash_html() . '<h1>'.h($title).'</h1><p class="context-line">'.h($context['tenant_name']).' · '.h(role_label($context['role']))
-        . ($subtitle ? ' · '.h($subtitle) : '') . '</p>';
+    return flash_html() . '<header class="page-heading"><div class="eyebrow">'.h($context['tenant_name']).'</div><h1>'.h($title).'</h1>'
+        . '<p class="context-line">'.h(role_label($context['role'])) . ($subtitle ? ' · '.h($subtitle) : '') . '</p></header>';
+}
+
+function empty_state(string $title, string $text): string {
+    return '<div class="list-empty"><strong>'.h($title).'</strong><br>'.h($text).'</div>';
 }
 
 function dashboard_page(PDO $pdo, array $config, array $user, array $context): string {
@@ -635,7 +700,7 @@ function dashboard_page(PDO $pdo, array $config, array $user, array $context): s
     $visibleClasses=visible_class_ids($pdo,$config,$user,$context);
     if($visibleClasses!==null)$lessons=array_values(array_filter($lessons,fn($l)=>in_array((int)$l['class_id'],$visibleClasses,true)));
     $body .= '<article class="tile wide"><small>Prossime lezioni</small>';
-    if (!$lessons) $body .= '<p>Nessuna lezione programmata.</p>';
+    if (!$lessons) $body .= empty_state('Nessuna lezione programmata', 'Le prossime lezioni compariranno qui.');
     foreach ($lessons as $lesson) {
         $body .= '<div class="row"><div><strong>'.h(substr($lesson['starts_at'],0,5).' · '.$lesson['subject_name']).'</strong><br><span class="muted">'
             .h($lesson['class_name'].' · '.$lesson['teacher_name'].' · '.date('d/m/Y', strtotime($lesson['lesson_date']))).'</span></div>'
@@ -644,11 +709,11 @@ function dashboard_page(PDO $pdo, array $config, array $user, array $context): s
     $last = setting($pdo, $config, 'last_maintenance') ?: 'mai';
     $mode = setting($pdo, $config, 'cron_mode') ?: ($config['cron_mode'] ?? 'none');
     $modeLabel = ['none'=>'Automatica senza cron','cronjob'=>'cron-job.org','hosting'=>'Cron hosting'][$mode] ?? $mode;
-    $body .= '</article><article class="tile"><small>Manutenzione</small><strong style="font-size:25px">'.h($modeLabel).'</strong><p>Ultima esecuzione: '.h($last).'</p></article></div>';
+    $body .= '</article><article class="tile"><small>Manutenzione</small><strong class="text-value">'.h($modeLabel).'</strong><p>Ultima esecuzione: '.h($last).'</p></article></div>';
     $comms = fetch_all($pdo, 'SELECT * FROM '.table($config,'communications').' WHERE tenant_id=? ORDER BY created_at DESC LIMIT 20', [$tenant]);
     if($visibleClasses!==null)$comms=array_slice(array_values(array_filter($comms,fn($c)=>empty($c['class_id'])||in_array((int)$c['class_id'],$visibleClasses,true))),0,3);
     $body .= '<section class="section"><h2>Ultime comunicazioni</h2>';
-    if (!$comms) $body .= '<p class="muted">Nessuna comunicazione.</p>';
+    if (!$comms) $body .= empty_state('Nessuna comunicazione', 'Le comunicazioni della scuola compariranno qui.');
     foreach ($comms as $comm) $body .= '<div class="row"><div><strong>'.h($comm['title']).'</strong><br><span class="muted">'.h(mb_strimwidth($comm['body'],0,140,'…')).'</span></div><span class="pill">'.h(date('d/m/Y', strtotime($comm['created_at']))).'</span></div>';
     return $body . '</section>';
 }
@@ -660,13 +725,13 @@ function classes_page(PDO $pdo, array $config, array $context): string {
     $body=page_header($context,'Classi e materie');
     if (can_manage($context)) {
         $body.='<section class="section"><h2>Nuova classe</h2><form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="create_class"><label>Nome<input name="name" placeholder="2ª B" required></label><label>Ordine / livello<input name="level" placeholder="Secondaria I grado"></label><button class="btn primary">Aggiungi classe</button></form>'
-            .'<h2 style="margin-top:30px">Nuova materia</h2><form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="create_subject"><label>Materia<input name="name" placeholder="Matematica" required></label><button class="btn primary">Aggiungi materia</button></form></section>';
+            .'<h2 class="mt-5">Nuova materia</h2><form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="create_subject"><label>Materia<input name="name" placeholder="Matematica" required></label><button class="btn primary">Aggiungi materia</button></form></section>';
     }
-    $body.='<section class="section"><h2>Classi</h2><div class="table-wrap"><table><tr><th>Classe</th><th>Livello</th><th>Studenti</th></tr>';
+    $body.='<section class="section"><h2>Classi</h2><div class="table-wrap"><table><thead><tr><th scope="col">Classe</th><th scope="col">Livello</th><th scope="col">Studenti</th></tr></thead><tbody>';
     foreach($classes as $c) $body.='<tr><td><strong>'.h($c['name']).'</strong></td><td>'.h($c['level']).'</td><td>'.(int)$c['students'].'</td></tr>';
-    $body.='</table></div><h2 style="margin-top:28px">Materie</h2><p>';
-    foreach($subjects as $s) $body.='<span class="pill" style="margin:3px">'.h($s['name']).'</span>';
-    return $body.'</p></section>';
+    $body.='</tbody></table></div><h2 class="mt-5">Materie</h2><div class="tag-list">';
+    foreach($subjects as $s) $body.='<span class="pill">'.h($s['name']).'</span>';
+    return $body.'</div></section>';
 }
 
 function people_page(PDO $pdo, array $config, array $user, array $context): string {
@@ -680,15 +745,15 @@ function people_page(PDO $pdo, array $config, array $user, array $context): stri
     if (can_manage($context)) {
         $options=''; foreach($classes as $c) $options.='<option value="'.(int)$c['id'].'">'.h($c['name']).'</option>';
         $body.='<section class="section"><h2>Nuovo studente</h2><form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="create_student"><label>Nome<input name="first_name" required></label><label>Cognome<input name="last_name" required></label><label>Classe<select name="class_id">'.$options.'</select></label><button class="btn primary">Aggiungi</button></form>'
-            .'<h2 style="margin-top:30px">Nuovo utente e ruolo</h2><form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="create_user"><label>Nome completo<input name="name" required></label><label>Email<input name="email" type="email" required></label><label>Password temporanea<input name="password" type="password" minlength="12" required></label><label>Ruolo<select name="role"><option value="teacher">Docente</option><option value="secretary">Segreteria</option><option value="parent">Genitore/tutore</option><option value="student">Studente</option><option value="admin">Amministratore</option></select></label></div><div class="actions"><span></span><button class="btn primary">Crea utente</button></div></form></section>';
+            .'<h2 class="mt-5">Nuovo utente e ruolo</h2><form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="create_user"><label>Nome completo<input name="name" required></label><label>Email<input name="email" type="email" required></label><label>Password temporanea<input name="password" type="password" minlength="12" required></label><label>Ruolo<select name="role"><option value="teacher">Docente</option><option value="secretary">Segreteria</option><option value="parent">Genitore/tutore</option><option value="student">Studente</option><option value="admin">Amministratore</option></select></label></div><div class="actions"><span></span><button class="btn primary">Crea utente</button></div></form></section>';
     }
-    $body.='<section class="section"><h2>Studenti</h2><div class="table-wrap"><table><tr><th>Studente</th><th>Classe</th></tr>';
+    $body.='<section class="section"><h2>Studenti</h2><div class="table-wrap"><table><thead><tr><th scope="col">Studente</th><th scope="col">Classe</th></tr></thead><tbody>';
     foreach($students as $s) $body.='<tr><td><strong>'.h($s['first_name'].' '.$s['last_name']).'</strong></td><td>'.h($s['class_name'] ?: '—').'</td></tr>';
     if(is_teacher($context))$members=array_values(array_filter($members,fn($m)=>in_array($m['role'],['admin','secretary','teacher'],true)));
     elseif(!can_manage($context))$members=array_values(array_filter($members,fn($m)=>$m['email']===$user['email']));
-    $body.='</table></div></section><section class="section"><h2>Utenti e ruoli in questa scuola</h2><div class="table-wrap"><table><tr><th>Nome</th><th>Email</th><th>Ruolo</th></tr>';
+    $body.='</tbody></table></div></section><section class="section"><h2>Utenti e ruoli in questa scuola</h2><div class="table-wrap"><table><thead><tr><th scope="col">Nome</th><th scope="col">Email</th><th scope="col">Ruolo</th></tr></thead><tbody>';
     foreach($members as $m) $body.='<tr><td><strong>'.h($m['name']).'</strong></td><td>'.h($m['email']).'</td><td><span class="pill">'.h(role_label($m['role'])).'</span></td></tr>';
-    return $body.'</table></div></section>';
+    return $body.'</tbody></table></div></section>';
 }
 
 function visible_student_ids(PDO $pdo, array $config, array $user, array $context): ?array {
@@ -743,13 +808,14 @@ function lessons_page(PDO $pdo, array $config, array $user, array $context): str
             .'<div class="actions"><span></span><button class="btn primary">Crea lezione</button></div></form></section>';
     }
     $selectedId=(int)($_GET['lesson'] ?? ($lessons[0]['id'] ?? 0));
-    $body.='<section class="section"><h2>Lezioni</h2>';
+    $body.='<section class="section"><div class="section-heading"><div><h2>Lezioni</h2><p>Seleziona una lezione per aprire appello e firma.</p></div></div><div class="lesson-list">';
     foreach($lessons as $l){
-        $body.='<div class="row"><div><strong>'.h(date('d/m/Y',strtotime($l['lesson_date'])).' · '.substr($l['starts_at'],0,5).' · '.$l['subject_name']).'</strong><br><span class="muted">'
+        $body.='<article class="lesson-row'.((int)$l['id']===$selectedId?' is-selected':'').'"><div><strong>'.h(date('d/m/Y',strtotime($l['lesson_date'])).' · '.substr($l['starts_at'],0,5).' · '.$l['subject_name']).'</strong><br><span class="muted">'
             .h($l['class_name'].' · '.$l['teacher_name']).($l['topic']?' · '.h($l['topic']):'').'</span>'
-            .($l['homework']?'<br>Compiti: '.h($l['homework']):'').'</div><a class="btn secondary" href="?page=lessons&lesson='.(int)$l['id'].'">Registro</a></div>';
+            .($l['homework']?'<br>Compiti: '.h($l['homework']):'').'</div><a class="btn secondary" href="?page=lessons&lesson='.(int)$l['id'].'">Apri registro</a></article>';
     }
-    $body.='</section>';
+    if(!$lessons)$body.=empty_state('Nessuna lezione', 'Crea la prima lezione per iniziare il registro.');
+    $body.='</div></section>';
     $lesson=null;foreach($lessons as $l)if((int)$l['id']===$selectedId)$lesson=$l;
     if($lesson){
         $students=fetch_all($pdo,'SELECT s.*,a.status,a.note FROM '.table($config,'students').' s LEFT JOIN '.table($config,'attendance').' a ON a.student_id=s.id AND a.lesson_id=? AND a.tenant_id=s.tenant_id WHERE s.tenant_id=? AND s.class_id=? ORDER BY s.last_name,s.first_name',[(int)$lesson['id'],$tenant,(int)$lesson['class_id']]);
@@ -759,18 +825,23 @@ function lessons_page(PDO $pdo, array $config, array $user, array $context): str
         if(can_manage($context)||is_teacher($context)){
             $body.='<form method="post">'.csrf_field().'<input type="hidden" name="action" value="save_register"><input type="hidden" name="lesson_id" value="'.(int)$lesson['id'].'">'
                 .'<div class="form"><label class="full">Argomento svolto<input name="topic" value="'.h($lesson['topic']).'"></label><label class="full">Compiti<textarea name="homework">'.h($lesson['homework']).'</textarea></label><label class="full">Note<textarea name="notes">'.h($lesson['notes']).'</textarea></label></div>'
-                .'<div class="table-wrap"><table><tr><th>Studente</th><th>Presenza</th><th>Nota</th></tr>';
+                .'<div class="table-wrap"><table class="attendance-table"><thead><tr><th scope="col">Studente</th><th scope="col">Presenza</th><th scope="col">Nota</th></tr></thead><tbody>';
             foreach($students as $s){
                 $status=$s['status']?:'present';
-                $body.='<tr><td><strong>'.h($s['first_name'].' '.$s['last_name']).'</strong></td><td><select name="attendance['.(int)$s['id'].']">'
-                    .'<option value="present"'.($status==='present'?' selected':'').'>Presente</option><option value="absent"'.($status==='absent'?' selected':'').'>Assente</option><option value="late"'.($status==='late'?' selected':'').'>Ritardo</option><option value="early_exit"'.($status==='early_exit'?' selected':'').'>Uscita anticipata</option></select></td>'
-                    .'<td><input name="attendance_note['.(int)$s['id'].']" value="'.h($s['note']).'"></td></tr>';
+                $options='';
+                foreach(['present'=>'Presente','absent'=>'Assente','late'=>'Ritardo','early_exit'=>'Uscita'] as $value=>$label){
+                    $options.='<label><input type="radio" name="attendance['.(int)$s['id'].']" value="'.$value.'"'.($status===$value?' checked':'').'><span>'.h($label).'</span></label>';
+                }
+                $body.='<tr data-attendance="'.h($status).'"><td><strong>'.h($s['first_name'].' '.$s['last_name']).'</strong></td>'
+                    .'<td><div class="attendance-options" role="radiogroup" aria-label="Presenza di '.h($s['first_name'].' '.$s['last_name']).'">'.$options.'</div></td>'
+                    .'<td><label class="sr-only" for="attendance-note-'.(int)$s['id'].'">Nota per '.h($s['first_name'].' '.$s['last_name']).'</label><input id="attendance-note-'.(int)$s['id'].'" name="attendance_note['.(int)$s['id'].']" value="'.h($s['note']).'"></td></tr>';
             }
-            $body.='</table></div><div class="actions"><span class="muted">Il salvataggio firma la lezione e aggiorna l’audit.</span><button class="btn primary">Salva registro</button></div></form>';
+            $body.='</tbody>';
+            $body.='</tbody></table></div><div class="actions"><span class="muted">Il salvataggio firma la lezione e aggiorna l’audit.</span><button class="btn primary">Salva registro</button></div></form>';
         } else {
-            $body.='<div class="table-wrap"><table><tr><th>Studente</th><th>Presenza</th><th>Nota</th></tr>';
+            $body.='<div class="table-wrap"><table><thead><tr><th scope="col">Studente</th><th scope="col">Presenza</th><th scope="col">Nota</th></tr></thead><tbody>';
             foreach($students as $s)$body.='<tr><td>'.h($s['first_name'].' '.$s['last_name']).'</td><td>'.h($s['status']?:'Non registrato').'</td><td>'.h($s['note']).'</td></tr>';
-            $body.='</table></div>';
+            $body.='</tbody></table></div>';
         }
         $body.='</section>';
     }
@@ -798,9 +869,9 @@ function grades_page(PDO $pdo, array $config, array $user, array $context): stri
     if($visible!==null){ if(!$visible)$visible=[0]; $sql.=' AND g.student_id IN ('.implode(',',array_fill(0,count($visible),'?')).')'; if(is_parent($context)||is_student($context))$sql.=' AND g.published=1'; $params=array_merge($params,$visible); }
     $sql.=' ORDER BY g.grade_date DESC,g.id DESC LIMIT 100';
     $grades=fetch_all($pdo,$sql,$params);
-    $body.='<section class="section"><h2>Valutazioni registrate</h2><div class="table-wrap"><table><tr><th>Data</th><th>Studente</th><th>Materia</th><th>Valutazione</th><th>Descrizione</th></tr>';
+    $body.='<section class="section"><h2>Valutazioni registrate</h2><div class="table-wrap"><table><thead><tr><th scope="col">Data</th><th scope="col">Studente</th><th scope="col">Materia</th><th scope="col">Valutazione</th><th scope="col">Descrizione</th></tr></thead><tbody>';
     foreach($grades as $g)$body.='<tr><td>'.h(date('d/m/Y',strtotime($g['grade_date']))).'</td><td><strong>'.h($g['first_name'].' '.$g['last_name']).'</strong></td><td>'.h($g['subject_name']).'</td><td><span class="pill">'.h($g['value']).'</span></td><td>'.h($g['description']).'</td></tr>';
-    return $body.'</table></div></section>';
+    return $body.'</tbody></table></div></section>';
 }
 
 function communications_page(PDO $pdo, array $config, array $user, array $context): string {
@@ -835,7 +906,7 @@ function communications_page(PDO $pdo, array $config, array $user, array $contex
     }
     $just=fetch_all($pdo,'SELECT j.*,s.first_name,s.last_name FROM '.table($config,'justifications').' j JOIN '.table($config,'students').' s ON s.id=j.student_id AND s.tenant_id=j.tenant_id WHERE j.tenant_id=? ORDER BY j.created_at DESC LIMIT 30',[$tenant]);
     if($visible!==null)$just=array_values(array_filter($just,fn($j)=>in_array((int)$j['student_id'],$visible,true)));
-    $body.='<h2 style="margin-top:28px">Giustificazioni</h2>';
+    $body.='<h2 class="mt-5">Giustificazioni</h2>';
     if(!$just)$body.='<p class="muted">Nessuna giustificazione.</p>';
     foreach($just as $j)$body.='<div class="row"><div><strong>'.h($j['first_name'].' '.$j['last_name']).'</strong><br><span class="muted">'.h($j['date_from'].' → '.$j['date_to'].' · '.$j['reason']).'</span></div><span class="pill">'.h($j['status']).'</span></div>';
     return $body.'</section>';
@@ -871,16 +942,16 @@ function platform_page(PDO $pdo, array $config, array $user): string {
     $demo=array_values(array_filter($tenants,fn($t)=>(int)$t['is_demo']===1));
     $mode=setting($pdo,$config,'cron_mode')?:($config['cron_mode']??'none');
     $last=setting($pdo,$config,'last_maintenance')?:'mai';
-    $body=flash_html().'<div class="eyebrow">Superadmin</div><h1>Piattaforma</h1><p class="lead">Gestisci scuole e sistema. Il superadmin non entra automaticamente nei dati didattici delle scuole.</p>';
+    $body=flash_html().'<header class="page-heading"><div class="eyebrow">Area piattaforma</div><h1>Piattaforma</h1><p class="lead">Gestisci scuole, demo e sistema. Il superadmin non entra automaticamente nei dati didattici delle scuole.</p></header>';
     if (!$tenants) {
-        $body.='<section class="empty-state"><div class="eyebrow">Piattaforma vuota</div><h2>Non c’è ancora nessuna scuola.</h2><p>Crea la prima scuola reale oppure installa una demo con dati inventati per provare Jisshi. La demo non viene mai creata automaticamente.</p>'
-            .'<div class="choice-grid"><article class="choice"><h3>Crea scuola</h3><p>Aggiungi una scuola reale e il suo amministratore.</p><a class="btn primary" href="#schools">Crea scuola</a></article>'
-            .'<article class="choice"><h3>Installa scuola demo</h3><p>Due scuole dimostrative collegate, con account e dati inventati.</p><form method="post">'.csrf_field().'<input type="hidden" name="action" value="install_demo"><button class="btn secondary" type="submit">Installa scuola demo</button></form></article></div></section>';
+        $body.='<section class="empty-state"><span class="pill">Primo avvio</span><h2 class="mt-3">Piattaforma vuota, pronta per la prima scuola.</h2><p>Nessun dato didattico è presente. Crea la prima istituzione oppure installa una demo separata con dati inventati.</p>'
+            .'<div class="choice-grid"><article class="choice"><h3>Crea una scuola</h3><p>Configura istituzione, codice, tipologia, plessi e amministratore scolastico.</p><a class="btn primary" href="#schools">Crea scuola</a></article>'
+            .'<article class="choice"><h3>Installa la demo</h3><p>Due scuole sintetiche collegate per provare ruoli, registro, famiglia e cambio contesto.</p><form method="post">'.csrf_field().'<input type="hidden" name="action" value="install_demo"><button class="btn secondary" type="submit">Installa scuola demo</button></form></article></div></section>';
     } else {
         $active=count(array_filter($tenants,fn($t)=>$t['status']==='active'));
         $body.='<div class="grid"><article class="tile"><small>Scuole</small><strong>'.count($tenants).'</strong><p>'.$active.' attive</p></article>'
-            .'<article class="tile"><small>Demo</small><strong style="font-size:25px">'.($demo?'Installata':'Non installata').'</strong><p>Solo dati inventati.</p></article>'
-            .'<article class="tile"><small>Manutenzione</small><strong style="font-size:25px">'.h(['none'=>'Senza cron','cronjob'=>'cron-job.org','hosting'=>'Cron hosting'][$mode]??$mode).'</strong><p>Ultima: '.h($last).'</p></article></div>';
+            .'<article class="tile"><small>Demo</small><strong class="text-value">'.($demo?'Installata':'Non installata').'</strong><p>Solo dati inventati.</p></article>'
+            .'<article class="tile"><small>Manutenzione</small><strong class="text-value">'.h(['none'=>'Senza cron','cronjob'=>'cron-job.org','hosting'=>'Cron hosting'][$mode]??$mode).'</strong><p>Ultima: '.h($last).'</p></article></div>';
     }
     $body.='<section class="section" id="schools"><h2>Scuole</h2>';
     if (!$tenants) $body.='<p class="muted">Nessuna scuola presente.</p>';
@@ -915,7 +986,7 @@ function platform_page(PDO $pdo, array $config, array $user): string {
     if ($demo) {
         $body.='<p>Demo installata: <strong>'.h(implode(', ',array_map(fn($t)=>$t['name'],$demo))).'</strong>. Contiene solo dati inventati.</p>'
             .'<div class="demo"><strong>Account demo</strong><br>admin@jisshi.local · segreteria@jisshi.local · docente@jisshi.local<br>genitore@jisshi.local · studente@jisshi.local<br>Password: <code>JisshiDemo2026!</code></div>'
-            .'<form method="post" style="margin-top:20px"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="remove_demo"><label class="full">Per rimuovere la demo scrivi ELIMINA DEMO<input name="confirm" required autocomplete="off"></label></div><div class="actions"><span class="muted">Verranno rimossi solo tenant e account marcati demo.</span><button class="btn danger" type="submit">Rimuovi demo</button></div></form>';
+            .'<form method="post" class="mt-4"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="remove_demo"><label class="full">Per rimuovere la demo scrivi ELIMINA DEMO<input name="confirm" required autocomplete="off"></label></div><div class="actions"><span class="muted">Verranno rimossi solo tenant e account marcati demo.</span><button class="btn danger" type="submit">Rimuovi demo</button></div></form>';
     } else {
         $body.='<p class="muted">Nessuna demo installata. Puoi crearla ora con due scuole dimostrative collegate e dati inventati.</p><form method="post">'.csrf_field().'<input type="hidden" name="action" value="install_demo"><button class="btn primary" type="submit">Installa scuola demo</button></form>';
     }
@@ -929,21 +1000,21 @@ function platform_page(PDO $pdo, array $config, array $user): string {
     $body.='<section class="section" id="system"><h2>Sistema e aggiornamenti</h2><p><strong>Versione pacchetto:</strong> '.h($installedVersion).' · <strong>Migrazioni:</strong> applicate automaticamente e in modo idempotente all’avvio.</p>'
         .'<div class="alert info"><strong>Come aggiornare:</strong> scarica prima il backup completo. Poi usa il pulsante qui sotto: il bootstrap <code>index.php</code> scarica l’ultima release ufficiale da GitHub, verifica SHA-256 e manifest, crea staging e backup dei file, preserva <code>jisshi-config.php</code>, <code>jisshi-storage/</code> e database, sostituisce i file applicativi e consente rollback. Se l’hosting blocca il download HTTPS, carica manualmente lo ZIP ufficiale e il suo SHA-256.</div>'
         .'<div class="action-row"><form method="post" action="index.php">'.csrf_field().'<input type="hidden" name="action" value="bootstrap_update"><button class="btn primary" type="submit">Scarica e installa aggiornamento da GitHub</button></form></div>'
-        .'<form method="post" action="index.php" enctype="multipart/form-data" style="margin-top:20px"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="bootstrap_upload_update">'
+        .'<form method="post" action="index.php" enctype="multipart/form-data" class="mt-4"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="bootstrap_upload_update">'
         .'<label>ZIP release ufficiale<input type="file" name="package" accept=".zip,application/zip" required></label>'
         .'<label>SHA-256 atteso<input name="sha256" pattern="[A-Fa-f0-9]{64}" required autocomplete="off" placeholder="64 caratteri esadecimali"></label></div>'
         .'<div class="actions"><span class="muted">Fallback manuale: il pacchetto viene comunque verificato prima dell’estrazione.</span><button class="btn secondary" type="submit">Verifica e installa ZIP</button></div></form>'
-        .'<p class="muted" style="margin-top:18px">Backup completo, ripristino, token cron e manutenzione globale sono riservati al superadmin. Guida: <code>docs/operations/updating.md</code>.</p>'
+        .'<p class="muted mt-3">Backup completo, ripristino, token cron e manutenzione globale sono riservati al superadmin. Guida: <code>docs/operations/updating.md</code>.</p>'
         .'<p><strong>URL manutenzione</strong><br><code>'.h($base.'?route=maintenance').'</code></p><p><strong>Header cron</strong><br><code>X-Jisshi-Cron: '.h($config['cron_token']).'</code></p>'
         .'<div class="action-row"><form method="post">'.csrf_field().'<input type="hidden" name="action" value="run_maintenance"><button class="btn primary">Esegui manutenzione ora</button></form>'
         .'<form method="post" action="?route=backup">'.csrf_field().'<button class="btn secondary">Scarica backup completo</button></form></div>'
-        .'<form method="post" style="margin-top:24px"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="set_cron_mode"><label>Modalità manutenzione<select name="cron_mode"><option value="none"'.($mode==='none'?' selected':'').'>Senza cron</option><option value="cronjob"'.($mode==='cronjob'?' selected':'').'>cron-job.org</option><option value="hosting"'.($mode==='hosting'?' selected':'').'>Cron hosting</option></select></label></div><div class="actions"><span></span><button class="btn secondary">Salva modalità</button></div></form>'
-        .'<h3>Ripristino backup completo</h3><form method="post" enctype="multipart/form-data">'.csrf_field().'<input type="hidden" name="action" value="restore_backup"><label>File backup JSON<input type="file" name="backup" accept="application/json,.json" required></label><label class="checkbox" style="margin-top:14px"><input type="checkbox" name="confirm" value="1" required> Confermo: i dati attuali verranno sostituiti</label><div class="actions"><span></span><button class="btn danger">Ripristina backup</button></div></form></section>';
+        .'<form method="post" class="mt-4"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="set_cron_mode"><label>Modalità manutenzione<select name="cron_mode"><option value="none"'.($mode==='none'?' selected':'').'>Senza cron</option><option value="cronjob"'.($mode==='cronjob'?' selected':'').'>cron-job.org</option><option value="hosting"'.($mode==='hosting'?' selected':'').'>Cron hosting</option></select></label></div><div class="actions"><span></span><button class="btn secondary">Salva modalità</button></div></form>'
+        .'<h3>Ripristino backup completo</h3><form method="post" enctype="multipart/form-data">'.csrf_field().'<input type="hidden" name="action" value="restore_backup"><label>File backup JSON<input type="file" name="backup" accept="application/json,.json" required></label><label class="checkbox mt-3"><input type="checkbox" name="confirm" value="1" required> Confermo: i dati attuali verranno sostituiti</label><div class="actions"><span></span><button class="btn danger">Ripristina backup</button></div></form></section>';
 
     $audit=fetch_all($pdo,'SELECT a.*,i.name identity_name,t.name tenant_name FROM '.table($config,'audit').' a LEFT JOIN '.table($config,'identities').' i ON i.id=a.identity_id LEFT JOIN '.table($config,'tenants').' t ON t.id=a.tenant_id ORDER BY a.created_at DESC LIMIT 30');
-    $body.='<section class="section"><h2>Audit piattaforma</h2><div class="table-wrap"><table><tr><th>Quando</th><th>Utente</th><th>Scuola</th><th>Azione</th><th>Dettagli</th></tr>';
+    $body.='<section class="section"><h2>Audit piattaforma</h2><div class="table-wrap"><table><thead><tr><th scope="col">Quando</th><th scope="col">Utente</th><th scope="col">Scuola</th><th scope="col">Azione</th><th scope="col">Dettagli</th></tr></thead><tbody>';
     foreach($audit as $a)$body.='<tr><td>'.h($a['created_at']).'</td><td>'.h($a['identity_name']?:'Sistema').'</td><td>'.h($a['tenant_name']?:'Piattaforma').'</td><td>'.h($a['action']).'</td><td>'.h($a['details']).'</td></tr>';
-    return $body.'</table></div></section>';
+    return $body.'</tbody></table></div></section>';
 }
 
 function handle_platform_action(PDO $pdo, array $config, array $user): void {
@@ -1053,8 +1124,8 @@ function handle_platform_action(PDO $pdo, array $config, array $user): void {
 function admin_page(PDO $pdo, array $config, array $user, array $context): string {
     $tenant=(int)$context['tenant_id'];
     $body=page_header($context,'Gestione scuola');
-    $body.='<div class="grid"><article class="tile"><small>Scuola</small><strong style="font-size:25px">'.h($context['tenant_name']).'</strong><p>'.h($context['tenant_code']).'</p></article>'
-        .'<article class="tile"><small>Ruolo</small><strong style="font-size:25px">'.h(role_label($context['role'])).'</strong><p>Permessi limitati a questa scuola.</p></article>'
+    $body.='<div class="grid"><article class="tile"><small>Scuola</small><strong class="text-value">'.h($context['tenant_name']).'</strong><p>'.h($context['tenant_code']).'</p></article>'
+        .'<article class="tile"><small>Ruolo</small><strong class="text-value">'.h(role_label($context['role'])).'</strong><p>Permessi limitati a questa scuola.</p></article>'
         .'<article class="tile"><small>Versione</small><strong>'.JISSHI_VERSION.'</strong><p>Backup completo e sistema: solo superadmin.</p></article></div>';
     if($context['role']==='admin'){
         $body.='<section class="section"><h2>Importazione CSV studenti</h2><p class="muted">Formato: <code>nome;cognome;classe</code>. La classe viene creata se non esiste.</p>'
@@ -1064,9 +1135,9 @@ function admin_page(PDO $pdo, array $config, array $user, array $context): strin
     }
     if($context['role']!=='admin') return $body;
     $audit=fetch_all($pdo,'SELECT a.*,i.name identity_name FROM '.table($config,'audit').' a LEFT JOIN '.table($config,'identities').' i ON i.id=a.identity_id WHERE a.tenant_id=? ORDER BY a.created_at DESC LIMIT 30',[$tenant]);
-    $body.='<section class="section"><h2>Audit scuola</h2><div class="table-wrap"><table><tr><th>Quando</th><th>Utente</th><th>Azione</th><th>Dettagli</th></tr>';
+    $body.='<section class="section"><h2>Audit scuola</h2><div class="table-wrap"><table><thead><tr><th scope="col">Quando</th><th scope="col">Utente</th><th scope="col">Azione</th><th scope="col">Dettagli</th></tr></thead><tbody>';
     foreach($audit as $a)$body.='<tr><td>'.h($a['created_at']).'</td><td>'.h($a['identity_name']?:'Sistema').'</td><td>'.h($a['action']).'</td><td>'.h($a['details']).'</td></tr>';
-    return $body.'</table></div></section>';
+    return $body.'</tbody></table></div></section>';
 }
 
 function require_admin(array $context): void { if($context['role']!=='admin'){http_response_code(403);exit('Permesso negato.');} }
@@ -1318,7 +1389,7 @@ if(!empty($_SESSION['identity_id'])){
 $route=(string)($_GET['route']??'');
 if($route==='manifest'){
     header('Content-Type: application/manifest+json; charset=utf-8');
-    echo json_encode(['name'=>'Jisshi','short_name'=>'Jisshi','start_url'=>'?page=dashboard','display'=>'standalone','background_color'=>'#f7f7f5','theme_color'=>'#5b5bd6','icons'=>[]]);
+    echo json_encode(['name'=>'Jisshi','short_name'=>'Jisshi','start_url'=>'?page=dashboard','display'=>'standalone','background_color'=>'#f3f5f8','theme_color'=>'#101c2e','icons'=>[]]);
     exit;
 }
 if($route==='sw.js'){
@@ -1466,4 +1537,5 @@ $body=match($page){
     'admin'=>admin_page($pdo,$config,$user,$context),
     default=>dashboard_page($pdo,$config,$user,$context),
 };
-layout(ucfirst($page),$body,$user,$memberships,$context,false,$superadmin);
+$pageTitles=['dashboard'=>'Oggi','classes'=>'Classi e materie','people'=>'Persone','lessons'=>'Registro elettronico','grades'=>'Valutazioni','communications'=>'Comunicazioni','colloqui'=>'Colloqui','admin'=>'Gestione scuola'];
+layout($pageTitles[$page]??'Oggi',$body,$user,$memberships,$context,false,$superadmin);

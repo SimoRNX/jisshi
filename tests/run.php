@@ -122,8 +122,18 @@ check(contains($application, 'demo_enabled'), 'Credenziali demo mostrate solo se
 check(contains($application, 'Piattaforma vuota') && contains($application, 'superadmin_name'), 'Installer crea piattaforma vuota con superadmin');
 check(!contains($application, 'name="school_name"') && !contains($application, 'name="demo"'), 'Installer senza campi scuola/demo');
 check(contains($application, 'require_superadmin') && contains($application, 'platform_roles'), 'Gestione scuole riservata al superadmin');
-check(contains($application, 'empty-state') && contains($application, 'main-nav') && contains($application, 'viewport-fit=cover'), 'Interfaccia leggera responsive presente');
+check(contains($application, 'empty-state') && contains($application, 'sidebar') && contains($application, 'mobile-nav') && contains($application, 'viewport-fit=cover'), 'Shell professionale responsive presente');
+$css = file_get_contents($root . '/public/assets/css/jisshi.css');
+$js = file_get_contents($root . '/public/assets/js/jisshi.js');
+check(contains($css, '--j-navy') && contains($css, '.attendance-options') && contains($css, 'prefers-reduced-motion') && contains($css, 'prefers-contrast'), 'Design system sobrio e accessibile presente');
+check(contains($application, 'skip-link') && contains($application, 'aria-current="page"') && contains($application, 'aria-label="Navigazione mobile"'), 'Navigazione accessibile presente');
+check(contains($application, "'parent' => ['classes', 'people', 'admin']") && contains($application, 'Registro elettronico'), 'Navigazione per ruolo e titoli pagina in italiano');
+check(contains($application, 'install-shell') && contains($application, 'auth-shell') && contains($application, 'progress-steps'), 'Installer e accesso guidati presenti');
+check(contains($index, 'class="shell"') && contains($index, 'class="steps"') && contains($index, 'Bootstrap installer'), 'Bootstrap installer coerente presente');
+check(contains($application, 'attendance-options') && contains($application, 'type="radio" name="attendance['), 'Appello con controlli di presenza espliciti');
+check(contains($js, 'data-password-toggle') && contains($js, 'mobile-nav a.active'), 'Miglioramenti JavaScript accessibili presenti');
 check(!preg_match('/https?:\/\/(cdn|unpkg|jsdelivr)/i', $index . $application), 'Nessun asset CDN');
+check(!preg_match('/https?:\/\//i', $css . $js) && !preg_match('/(googleapis|gstatic|gtag|analytics|tracker)/i', $index . $application . $css . $js), 'Nessun tracker, font remoto o analytics');
 check(contains($application, 'Come aggiornare') && contains($application, 'bootstrap_update'), 'Aggiornamento bootstrap in area Sistema');
 
 check(strlen($index) < 60000 && !contains($index, 'function platform_page'), 'Bootstrap index.php non contiene tutta l’applicazione');
@@ -226,7 +236,7 @@ check(is_file($app . '/app/application.php') && is_file($app . '/public/assets/v
 check(is_file($app . '/jisshi-storage/installed-release.json'), 'Manifest installato registrato in storage');
 
 $installer = http('GET', $base, $jar('installer'));
-check($installer['status'] === 200 && contains($installer['body'], 'Crea la tua piattaforma'), 'Installatore applicativo raggiungibile');
+check($installer['status'] === 200 && contains($installer['body'], 'Configura la piattaforma'), 'Installatore applicativo raggiungibile');
 check(contains($installer['headers'], 'Content-Security-Policy:'), 'Header CSP in risposta');
 check(contains($installer['headers'], 'X-Frame-Options: DENY'), 'Header anti-clickjacking');
 check(contains($installer['headers'], 'X-Content-Type-Options: nosniff'), 'Header nosniff');
@@ -258,7 +268,7 @@ $config = require $app . '/jisshi-config.php';
 check(strlen((string)$config['cron_token']) >= 32, 'Token cron lungo generato');
 
 $afterInstall = http('GET', $base, $jar('anon'));
-check(contains($afterInstall['body'], 'Bentornato') && !contains($afterInstall['body'], 'Configuriamo Jisshi'), 'Installatore bloccato dopo installazione');
+check(contains($afterInstall['body'], '<h1>Accedi</h1>') && !contains($afterInstall['body'], 'Configura la piattaforma'), 'Installatore bloccato dopo installazione');
 check(!contains($afterInstall['body'], 'Account demo'), 'Demo assente dopo installazione');
 
 $wrong = login($base, $jar('wrong'), 'admin@jisshi.local', 'password-sbagliata');

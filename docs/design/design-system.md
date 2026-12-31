@@ -68,18 +68,21 @@ Asset leggeri e precompilati, immagini ottimizzate, caricamento progressivo e ca
 
 ## Interfaccia
 
-Restyling sostanziale ma leggero, con asset separati nel pacchetto: Bootstrap 5.3.8 e sprite Bootstrap Icons locali senza CDN, design system Jisshi sopra Bootstrap, nessuna immagine decorativa pesante:
+Il design system è professionale, semplice e maturo. Bootstrap 5.3.8 e lo sprite Bootstrap Icons sono ospitati localmente, senza CDN o immagini decorative pesanti.
 
-- sfondo neutro, superfici bianche, accento viola sobrio, tipografia di sistema leggibile;
-- topbar chiara con contesto e selettore scuola/ruolo, navigazione principale a pillole;
-- card leggere con bordo sottile, spaziatura coerente, gerarchia chiara e densità informativa ridotta;
-- installer essenziale: Database → Superadmin → Piattaforma vuota;
+- palette istituzionale blu/navy su sfondo grigio chiaro, superfici bianche e bordi sobri;
+- navigazione laterale navy su desktop, barra superiore con scuola e ruolo sempre visibili;
+- navigazione inferiore su mobile, con contesto e uscita accessibili nella barra superiore;
+- installer, bootstrap e accesso con pannello istituzionale e percorso guidato;
+- gerarchia tipografica contenuta, spaziatura coerente e densità informativa controllata;
+- sezioni, tabelle, moduli, avvisi e stati vuoti con componenti uniformi;
+- registro con lezioni selezionabili e controlli di presenza espliciti;
 - empty state superadmin “Piattaforma vuota” con due scelte evidenti: **Crea scuola** e **Installa scuola demo**;
-- pulsanti/stati evidenti, focus visibile, target touch minimi 44–48 px, etichette chiare;
-- responsive mobile/tablet/desktop, `viewport-fit=cover`, PWA e `prefers-reduced-motion`;
+- focus visibile, collegamento di salto al contenuto, `aria-current`, etichette associate e target touch minimi di 44 px;
+- responsive mobile/tablet/desktop, `viewport-fit=cover`, PWA, riduzione delle animazioni e contrasto rafforzato quando richiesto dal sistema;
 - coerenza tra piattaforma, scuola, login, registro e famiglia.
 
-Test strutturali verificano viewport, navigazione, empty state, componenti principali e assenza di framework/asset esterni pesanti.
+Le verifiche strutturali controllano shell, navigazione, installer, accesso, registro, componenti principali e assenza di asset esterni.
 
 ## Requisiti funzionali e normativi
 
