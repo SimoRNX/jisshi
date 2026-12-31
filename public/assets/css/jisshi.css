@@ -823,3 +823,6 @@ html[data-theme="dark"] label{color:var(--j-text)}html[data-theme="dark"] .btn.s
 html[data-theme="light"]{color-scheme:light}
 :focus-visible{outline:3px solid rgba(36,81,198,.45);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+[id]{scroll-margin-top:96px}
+@media(forced-colors:active){.btn,.card,.section,.tile,input,select,textarea{forced-color-adjust:auto;border:1px solid ButtonText}:focus-visible{outline:3px solid Highlight}}

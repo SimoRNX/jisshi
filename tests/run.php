@@ -692,14 +692,28 @@ $platform=http('GET',$base.'?page=platform&view=system',$jar('installer'));
 check(contains($platform['body'],'Archivio verificato')&&contains($platform['body'],'Operazioni backup e ripristino'),'Verifica archivio senza ripristino e registro operazioni');
 
 $security=http('GET',$base.'?page=security',$jar('admin'));
-http('POST',$base.'?page=security',$jar('admin'),['_csrf'=>csrf($security['body']),'action'=>'setup_mfa']);
+http('POST',$base.'?page=security',$jar('admin'),['_csrf'=>csrf($security['body']),'action'=>'setup_mfa','current_password'=>'JisshiDemo2026!']);
 $security=http('GET',$base.'?page=security',$jar('admin'));
 preg_match('/Segreto TOTP[^<]*<code>([A-Z2-7]{32})<\/code>/',$security['body'],$sm);
 $secret=$sm[1]??'';$key='';$buffer=0;$bits=0;foreach(str_split($secret) as $c){$buffer=($buffer<<5)|strpos('ABCDEFGHIJKLMNOPQRSTUVWXYZ234567',$c);$bits+=5;if($bits>=8){$bits-=8;$key.=chr(($buffer>>$bits)&255);}}
 $hash=hash_hmac('sha1',pack('J',intdiv(time(),30)),$key,true);$off=ord($hash[19])&15;$code=str_pad((string)((((ord($hash[$off])&127)<<24)|((ord($hash[$off+1])&255)<<16)|((ord($hash[$off+2])&255)<<8)|(ord($hash[$off+3])&255))%1000000),6,'0',STR_PAD_LEFT);
-http('POST',$base.'?page=security',$jar('admin'),['_csrf'=>csrf($security['body']),'action'=>'enable_mfa','mfa_code'=>$code]);
+http('POST',$base.'?page=security',$jar('admin'),['_csrf'=>csrf($security['body']),'action'=>'enable_mfa','current_password'=>'JisshiDemo2026!','mfa_code'=>$code]);
 $security=http('GET',$base.'?page=security',$jar('admin'));
 check(contains($security['body'],'MFA attiva'),'MFA TOTP attivata con segreto cifrato');
+$loginPage=http('GET',$base.'?page=login',$jar('mfa-replay'));
+$mfaReplay=http('POST',$base,$jar('mfa-replay'),['_csrf'=>csrf($loginPage['body']),'action'=>'login','email'=>'admin@jisshi.local','password'=>'JisshiDemo2026!','mfa_code'=>$code]);
+check(contains($mfaReplay['body'],'Codice MFA mancante o non valido'),'Codice TOTP già utilizzato rifiutato anti-replay');
+$books=http('GET',$base.'?page=modules&module=libri',$jar('admin'));
+http('POST',$base.'?page=modules&module=libri',$jar('admin'),['_csrf'=>csrf($books['body']),'action'=>'create_module_record','module'=>'libri','record_type'=>'prestito','title'=>'Prestito copia test','visibility'=>'staff','meta_isbn'=>'9780132350885','meta_copy_code'=>'COPIA-001']);
+$books=http('GET',$base.'?page=modules&module=libri',$jar('admin'));
+check(contains($books['body'],'ISBN non valido'),'ISBN libri validato con checksum');
+http('POST',$base.'?page=modules&module=libri',$jar('admin'),['_csrf'=>csrf($books['body']),'action'=>'create_module_record','module'=>'libri','record_type'=>'prestito','title'=>'Prestito copia test','visibility'=>'staff','meta_isbn'=>'9780132350884','meta_copy_code'=>'COPIA-001']);
+$books=http('GET',$base.'?page=modules&module=libri',$jar('admin'));
+check(contains($books['body'],'Prestito copia test'),'Prestito libri con ISBN valido creato');
+http('POST',$base.'?page=modules&module=libri',$jar('admin'),['_csrf'=>csrf($books['body']),'action'=>'create_module_record','module'=>'libri','record_type'=>'comodato','title'=>'Doppio prestito copia','visibility'=>'staff','meta_copy_code'=>'COPIA-001']);
+$books=http('GET',$base.'?page=modules&module=libri',$jar('admin'));
+check(contains($books['body'],'Copia già in prestito/comodato attivo'),'Doppio prestito stessa copia impedito');
+
 $manifest=http('GET',$base.'?route=manifest');
 $manifestData=json_decode($manifest['body'],true);
 check(($manifestData['display']??'')==='standalone'&&count($manifestData['icons']??[])>=3&&count($manifestData['shortcuts']??[])===3,'Manifest PWA installabile con icone e scorciatoie');
@@ -746,13 +760,13 @@ $evil['tables']['students'][0]['id`; DROP TABLE students; --'] = 1;
 $evilFile = $tmp . '/evil-backup.json';
 file_put_contents($evilFile, json_encode($evil));
 $platform = http('GET', $base . '?page=platform', $jar('installer'));
-http('POST', $base . '?page=platform', $jar('installer'), ['_csrf' => csrf($platform['body']), 'action' => 'restore_backup', 'confirm' => '1'], [], ['backup' => $evilFile]);
+http('POST', $base . '?page=platform', $jar('installer'), ['_csrf' => csrf($platform['body']), 'action' => 'restore_backup', 'confirm_text' => 'RIPRISTINA PIATTAFORMA'], [], ['backup' => $evilFile]);
 $adminAfterEvil = http('GET', $base . '?page=platform', $jar('installer'));
 $peopleAfterEvil = http('GET', $base . '?page=people', $jar('admin'));
 check(contains($adminAfterEvil['body'], 'non valido') && contains($peopleAfterEvil['body'], 'Giulia Rossi'), 'Restore con colonna malevola rifiutato senza perdita dati');
 
 $platform = http('GET', $base . '?page=platform', $jar('installer'));
-http('POST', $base . '?page=platform', $jar('installer'), ['_csrf' => csrf($platform['body']), 'action' => 'restore_backup', 'confirm' => '1'], [], ['backup' => $backupFile]);
+http('POST', $base . '?page=platform', $jar('installer'), ['_csrf' => csrf($platform['body']), 'action' => 'restore_backup', 'confirm_text' => 'RIPRISTINA PIATTAFORMA'], [], ['backup' => $backupFile]);
 $adminAfterRestore = http('GET', $base . '?page=platform', $jar('installer'));
 check(contains($adminAfterRestore['body'], 'Backup completo ripristinato'), 'Restore backup valido');
 // Rimozione demo: solo superadmin, conferma forte, scuola reale preservata.
