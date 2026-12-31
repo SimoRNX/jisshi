@@ -114,3 +114,8 @@ Esito locale aggiornato a ogni release con conteggio riportato nella pull reques
 
 - Tentativi MFA errati conteggiati nel rate limit login, codici TOTP anti-replay e re-autenticazione password per modifiche MFA.
 - Staging backup, snapshot rollback e snapshot pre-ripristino piattaforma cifrati a riposo; ripristino completo con conferma forte.
+
+
+## Diagnostica e limiti esterni
+
+Il superadmin può scaricare una diagnostica hosting JSON senza segreti o dati personali: versione, PHP, HTTPS, estensioni, storage, cron, librerie locali e limiti. Penetration test indipendente, prove su hosting reali, scuola pilota, accreditamenti e certificazioni richiedono evidenze esterne e non sono dichiarati dalla diagnostica.

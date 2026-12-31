@@ -690,6 +690,14 @@ http('POST',$base.'?page=modules&module=report',$jar('admin'),['_csrf'=>csrf($re
 $report=http('GET',$base.'?page=modules&module=report',$jar('admin'));
 check(contains($report['body'],'segreto di firma')&&contains($report['body'],'example.org/jisshi'),'Webhook HTTPS creato con segreto mostrato una volta');
 $detail=http('GET',$base.'?page=modules&module=pagamenti&record_id='.$paymentRecordId,$jar('admin'));
+check(contains($detail['body'],'Checklist operativa: 33%')&&contains($detail['body'],'Applica modello checklist'),'Checklist Gestioni con percentuale ed elementi mancanti');
+http('POST',$base.'?page=modules&module=pagamenti&record_id='.$paymentRecordId,$jar('admin'),['_csrf'=>csrf($detail['body']),'action'=>'apply_module_template','record_id'=>(string)$paymentRecordId]);
+$detail=http('GET',$base.'?page=modules&module=pagamenti&record_id='.$paymentRecordId,$jar('admin'));
+check(contains($detail['body'],'2 elementi creati')&&contains($detail['body'],'Rata')&&contains($detail['body'],'Ricevuta'),'Modello checklist pagamenti applicato senza duplicare pagamento');
+foreach(['rata','ricevuta'] as $requiredType){$item=$q("SELECT id FROM `{$prefix}module_items` WHERE record_id=? AND item_type=?",[$paymentRecordId,$requiredType]);http('POST',$base.'?page=modules&module=pagamenti&record_id='.$paymentRecordId,$jar('admin'),['_csrf'=>csrf($detail['body']),'action'=>'update_module_item_status','record_id'=>(string)$paymentRecordId,'item_id'=>(string)$item['id'],'item_status'=>'completed']);$detail=http('GET',$base.'?page=modules&module=pagamenti&record_id='.$paymentRecordId,$jar('admin'));}
+check(contains($detail['body'],'Checklist operativa: 100%'),'Checklist pagamenti completata');
+$recordExport=http('GET',$base.'?route=export_module_record&record_id='.$paymentRecordId,$jar('admin'));
+check($recordExport['status']===200&&contains($recordExport['body'],'tipo_elemento')&&contains($recordExport['body'],'Acconto test'),'Export CSV elementi record Gestioni');
 http('POST',$base.'?page=modules&module=pagamenti&record_id='.$paymentRecordId,$jar('admin'),['_csrf'=>csrf($detail['body']),'action'=>'update_module_status','module'=>'pagamenti','record_id'=>(string)$paymentRecordId,'status'=>'paid','note'=>'Pagamento registrato']);
 $webhookJob=$q("SELECT payload FROM `{$prefix}jobs` WHERE type='webhook_delivery' ORDER BY id DESC LIMIT 1");
 check($webhookJob&&contains((string)$webhookJob['payload'],'module.status_changed')&&!contains((string)$webhookJob['payload'],'Retta test'),'Evento webhook accodato con payload minimo');
@@ -742,6 +750,15 @@ $proto=http('GET',$base.'?page=modules&module=protocollo',$jar('admin'));
 preg_match('/record_id=([0-9]+)[^>]*><strong>Protocollo test/',$proto['body'],$pm);$protoId=(int)($pm[1]??0);
 $protoDetail=http('GET',$base.'?page=modules&module=protocollo&record_id='.$protoId,$jar('admin'));
 http('POST',$base.'?page=modules&module=protocollo&record_id='.$protoId,$jar('admin'),['_csrf'=>csrf($protoDetail['body']),'action'=>'update_module_status','module'=>'protocollo','record_id'=>(string)$protoId,'status'=>'registered']);
+$protoDetail=http('GET',$base.'?page=modules&module=protocollo&record_id='.$protoId,$jar('admin'));
+check(contains($protoDetail['body'],'Checklist incompleta'),'Registrazione protocollo bloccata senza documento completato');
+http('POST',$base.'?page=modules&module=protocollo&record_id='.$protoId,$jar('admin'),['_csrf'=>csrf($protoDetail['body']),'action'=>'add_module_item','record_id'=>(string)$protoId,'item_type'=>'documento','item_title'=>'Documento protocollato','item_status'=>'completed']);
+$protoDetail=http('GET',$base.'?page=modules&module=protocollo&record_id='.$protoId,$jar('admin'));
+http('POST',$base.'?page=modules&module=protocollo&record_id='.$protoId,$jar('admin'),['_csrf'=>csrf($protoDetail['body']),'action'=>'update_module_status','module'=>'protocollo','record_id'=>(string)$protoId,'status'=>'registered']);
+$protoDetail=http('GET',$base.'?page=modules&module=protocollo&record_id='.$protoId,$jar('admin'));
+http('POST',$base.'?page=modules&module=protocollo&record_id='.$protoId,$jar('admin'),['_csrf'=>csrf($protoDetail['body']),'action'=>'add_module_item','record_id'=>(string)$protoId,'item_type'=>'documento','item_title'=>'Modifica tardiva','item_status'=>'completed']);
+$protoDetail=http('GET',$base.'?page=modules&module=protocollo&record_id='.$protoId,$jar('admin'));
+check(contains($protoDetail['body'],'Record di protocollo registrato'),'Protocollo registrato non modificabile con nuovi documenti');
 $proto=http('GET',$base.'?page=modules&module=protocollo',$jar('admin'));
 check($protoId>0&&preg_match('/PROT-\d{4}-E-\d{6}/',$proto['body'])===1,'Numerazione protocollo sequenziale assegnata alla registrazione');
 $pcto=http('GET',$base.'?page=modules&module=pcto',$jar('admin'));
@@ -750,6 +767,42 @@ $pcto=http('GET',$base.'?page=modules&module=pcto',$jar('admin'));
 check(contains($pcto['body'],'ore svolte PCTO non possono superare'),'Ore PCTO incoerenti rifiutate');
 $dashCtx=http('GET',$base.'?page=dashboard',$jar('admin'));
 check(contains($dashCtx['body'],'Tutta la scuola')||contains($dashCtx['body'],'Sede'),'Contesto scuola ruolo plesso anno visibile in topbar');
+
+// Checklist, modelli e controlli verticali finali
+$plan=http('GET',$base.'?page=modules&module=pagamenti',$jar('admin'));
+http('POST',$base.'?page=modules&module=pagamenti',$jar('admin'),['_csrf'=>csrf($plan['body']),'action'=>'create_module_record','module'=>'pagamenti','record_type'=>'quota','title'=>'Piano rate test','visibility'=>'staff','amount'=>'100.00','due_date'=>'2027-01-15','meta_payment_channel'=>'bonifico']);
+$plan=http('GET',$base.'?page=modules&module=pagamenti',$jar('admin'));preg_match('/record_id=([0-9]+)[^>]*><strong>Piano rate test/',$plan['body'],$planm);$planId=(int)($planm[1]??0);
+$planDetail=http('GET',$base.'?page=modules&module=pagamenti&record_id='.$planId,$jar('admin'));
+http('POST',$base.'?page=modules&module=pagamenti&record_id='.$planId,$jar('admin'),['_csrf'=>csrf($planDetail['body']),'action'=>'generate_module_instalments','record_id'=>(string)$planId,'instalments'=>'3']);
+$planSum=$q("SELECT COUNT(*) c,COALESCE(SUM(amount_cents),0) s FROM `{$prefix}module_items` WHERE record_id=? AND item_type='rata'",[$planId]);
+check($planId>0&&(int)$planSum['c']===3&&(int)$planSum['s']===10000,'Piano rate generato con ripartizione esatta centesimi');
+$comm=http('GET',$base.'?page=modules&module=comunicazioni',$jar('admin'));
+$classRow=$q("SELECT class_id FROM `{$prefix}students` WHERE tenant_id=? AND class_id IS NOT NULL ORDER BY id LIMIT 1",[$auroraId]);
+http('POST',$base.'?page=modules&module=comunicazioni',$jar('admin'),['_csrf'=>csrf($comm['body']),'action'=>'create_module_record','module'=>'comunicazioni','record_type'=>'circolare','title'=>'Circolare snapshot test','visibility'=>'staff','class_id'=>(string)($classRow['class_id']??0),'meta_audience'=>'Classe','meta_channel'=>'bacheca']);
+$comm=http('GET',$base.'?page=modules&module=comunicazioni',$jar('admin'));preg_match('/record_id=([0-9]+)[^>]*><strong>Circolare snapshot test/',$comm['body'],$commm);$commId=(int)($commm[1]??0);
+$commDetail=http('GET',$base.'?page=modules&module=comunicazioni&record_id='.$commId,$jar('admin'));
+http('POST',$base.'?page=modules&module=comunicazioni&record_id='.$commId,$jar('admin'),['_csrf'=>csrf($commDetail['body']),'action'=>'snapshot_module_recipients','record_id'=>(string)$commId]);
+$recipientCount=(int)$q("SELECT COUNT(*) c FROM `{$prefix}module_items` WHERE record_id=? AND item_type='destinatario'",[$commId])['c'];
+check($commId>0&&$recipientCount>0,'Snapshot destinatari comunicazione da classe registrato');
+$org=http('GET',$base.'?page=modules&module=organi',$jar('admin'));
+http('POST',$base.'?page=modules&module=organi',$jar('admin'),['_csrf'=>csrf($org['body']),'action'=>'create_module_record','module'=>'organi','record_type'=>'delibera','title'=>'Delibera quorum test','visibility'=>'staff','meta_body'=>'Consiglio','meta_quorum'=>'2 su 5','meta_eligible_voters'=>'5','meta_present_voters'=>'2','meta_decision'=>'Decisione test']);
+$org=http('GET',$base.'?page=modules&module=organi',$jar('admin'));preg_match('/record_id=([0-9]+)[^>]*><strong>Delibera quorum test/',$org['body'],$orgm);$orgId=(int)($orgm[1]??0);
+$orgDetail=http('GET',$base.'?page=modules&module=organi&record_id='.$orgId,$jar('admin'));
+http('POST',$base.'?page=modules&module=organi&record_id='.$orgId,$jar('admin'),['_csrf'=>csrf($orgDetail['body']),'action'=>'apply_module_template','record_id'=>(string)$orgId]);
+foreach(['convocazione','presenza','delibera','verbale'] as $requiredType){$item=$q("SELECT id FROM `{$prefix}module_items` WHERE record_id=? AND item_type=?",[$orgId,$requiredType]);$orgDetail=http('GET',$base.'?page=modules&module=organi&record_id='.$orgId,$jar('admin'));http('POST',$base.'?page=modules&module=organi&record_id='.$orgId,$jar('admin'),['_csrf'=>csrf($orgDetail['body']),'action'=>'update_module_item_status','record_id'=>(string)$orgId,'item_id'=>(string)$item['id'],'item_status'=>'completed']);}
+$orgDetail=http('GET',$base.'?page=modules&module=organi&record_id='.$orgId,$jar('admin'));
+http('POST',$base.'?page=modules&module=organi&record_id='.$orgId,$jar('admin'),['_csrf'=>csrf($orgDetail['body']),'action'=>'update_module_status','module'=>'organi','record_id'=>(string)$orgId,'status'=>'scheduled']);
+$orgDetail=http('GET',$base.'?page=modules&module=organi&record_id='.$orgId,$jar('admin'));
+http('POST',$base.'?page=modules&module=organi&record_id='.$orgId,$jar('admin'),['_csrf'=>csrf($orgDetail['body']),'action'=>'update_module_status','module'=>'organi','record_id'=>(string)$orgId,'status'=>'approved']);
+$orgDetail=http('GET',$base.'?page=modules&module=organi&record_id='.$orgId,$jar('admin'));
+check(contains($orgDetail['body'],'Quorum non raggiunto')||contains($orgDetail['body'],'Separazione dei compiti'),'Approvazione collegiale bloccata da quorum o separazione compiti');
+$diagnostics=http('GET',$base.'?route=diagnostics',$jar('installer'));
+$diagnosticsData=json_decode($diagnostics['body'],true);
+check($diagnostics['status']===200&&($diagnosticsData['version']??'')!==''&&!contains($diagnostics['body'],'cron_token')&&contains($diagnostics['body'],'external_evidence_required'),'Diagnostica hosting superadmin senza segreti e limiti esterni');
+$diagnosticsForbidden=http('GET',$base.'?route=diagnostics',$jar('admin'));
+check($diagnosticsForbidden['status']===403,'Diagnostica hosting riservata al superadmin');
+check(contains($dashCtx['body'],'skip-link')&&contains($dashCtx['body'],'aria-label="Navigazione principale"')&&contains($dashCtx['body'],'aria-current="page"'),'Regressione accessibilità skip link e navigazione etichettata');
+
 
 
 $manifest=http('GET',$base.'?route=manifest');
