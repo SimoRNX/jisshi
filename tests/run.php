@@ -713,6 +713,21 @@ check(contains($books['body'],'Prestito copia test'),'Prestito libri con ISBN va
 http('POST',$base.'?page=modules&module=libri',$jar('admin'),['_csrf'=>csrf($books['body']),'action'=>'create_module_record','module'=>'libri','record_type'=>'comodato','title'=>'Doppio prestito copia','visibility'=>'staff','meta_copy_code'=>'COPIA-001']);
 $books=http('GET',$base.'?page=modules&module=libri',$jar('admin'));
 check(contains($books['body'],'Copia già in prestito/comodato attivo'),'Doppio prestito stessa copia impedito');
+$proto=http('GET',$base.'?page=modules&module=protocollo',$jar('admin'));
+http('POST',$base.'?page=modules&module=protocollo',$jar('admin'),['_csrf'=>csrf($proto['body']),'action'=>'create_module_record','module'=>'protocollo','record_type'=>'protocollo','title'=>'Protocollo test','visibility'=>'staff','meta_direction'=>'entrata','meta_classification'=>'I.1']);
+$proto=http('GET',$base.'?page=modules&module=protocollo',$jar('admin'));
+preg_match('/record_id=([0-9]+)[^>]*><strong>Protocollo test/',$proto['body'],$pm);$protoId=(int)($pm[1]??0);
+$protoDetail=http('GET',$base.'?page=modules&module=protocollo&record_id='.$protoId,$jar('admin'));
+http('POST',$base.'?page=modules&module=protocollo&record_id='.$protoId,$jar('admin'),['_csrf'=>csrf($protoDetail['body']),'action'=>'update_module_status','module'=>'protocollo','record_id'=>(string)$protoId,'status'=>'registered']);
+$proto=http('GET',$base.'?page=modules&module=protocollo',$jar('admin'));
+check($protoId>0&&preg_match('/PROT-\d{4}-E-\d{6}/',$proto['body'])===1,'Numerazione protocollo sequenziale assegnata alla registrazione');
+$pcto=http('GET',$base.'?page=modules&module=pcto',$jar('admin'));
+http('POST',$base.'?page=modules&module=pcto',$jar('admin'),['_csrf'=>csrf($pcto['body']),'action'=>'create_module_record','module'=>'pcto','record_type'=>'percorso','title'=>'PCTO ore incoerenti','visibility'=>'staff','meta_planned_hours'=>'10','meta_completed_hours'=>'20']);
+$pcto=http('GET',$base.'?page=modules&module=pcto',$jar('admin'));
+check(contains($pcto['body'],'ore svolte PCTO non possono superare'),'Ore PCTO incoerenti rifiutate');
+$dashCtx=http('GET',$base.'?page=dashboard',$jar('admin'));
+check(contains($dashCtx['body'],'Tutta la scuola')||contains($dashCtx['body'],'Sede'),'Contesto scuola ruolo plesso anno visibile in topbar');
+
 
 $manifest=http('GET',$base.'?route=manifest');
 $manifestData=json_decode($manifest['body'],true);
