@@ -1,0 +1,27 @@
+name: Documentazione
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  markdown:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verifica file fondamentali
+        run: |
+          test -f README.md
+          test -f CONTRIBUTING.md
+          test -f SECURITY.md
+          test -f docs/architecture/overview.md
+          test -f docs/product/roadmap.md
+      - name: Cerca possibili segreti evidenti
+        run: |
+          if grep -RInE '(BEGIN (RSA|OPENSSH|EC) PRIVATE KEY|AKIA[0-9A-Z]{16})' --exclude-dir=.git .; then
+            echo "Possibile segreto trovato"
+            exit 1
+          fi
