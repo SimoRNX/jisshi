@@ -2,7 +2,7 @@
 
 Tutte le modifiche rilevanti di Jisshi sono documentate qui e nelle release GitHub.
 
-## Non rilasciato
+## 0.6.0
 
 - correzione Cerca e precompila: conservazione area Scuole, normalizzazione codice, ricerca sede/istituto principale, precompilazione indirizzo/CAP da tabelle normalizzate e messaggi distinti per riferimenti assenti/codice non trovato con fallback manuale;
 - interfaccia light strutturata: superfici chiare, tipografia di sistema, gerarchia pulita, spazi generosi, bordi sottili, raggi morbidi, ombre minime, controlli coerenti, navigazione aree tematiche, mobile/PWA e tema scuro di sistema;
