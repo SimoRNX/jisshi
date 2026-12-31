@@ -1,6 +1,6 @@
 # Sicurezza e test automatici
 
-Questo documento descrive i controlli tecnici di Jisshi 0.3.0 e come verificarli. I controlli aiutano la preparazione ad audit e valutazioni privacy/sicurezza, ma **non garantiscono conformità GDPR né certificazione ISO/IEC 27001**. Servono anche contratti, DPIA, procedure, formazione, gestione incidenti e verifiche indipendenti.
+Questo documento descrive i controlli tecnici di Jisshi 0.3.1 e come verificarli. I controlli aiutano la preparazione ad audit e valutazioni privacy/sicurezza, ma **non garantiscono conformità GDPR né certificazione ISO/IEC 27001**. Servono anche contratti, DPIA, procedure, formazione, gestione incidenti e verifiche indipendenti.
 
 ## Controlli applicativi
 
@@ -76,7 +76,7 @@ La password è solo per il database di test e non deve essere riutilizzata in pr
 - SPID/CIE, conservazione documentale, protocollo e integrazioni ministeriali richiedono fasi dedicate.
 - Su shared hosting senza HTTPS o con storage nella document root, la protezione dipende anche dalla configurazione del provider.
 
-## Suite 0.3.0
+## Suite 0.3.1
 
 `php tests/run.php` avvia MariaDB e server PHP temporanei e verifica, tra l'altro:
 
@@ -90,4 +90,4 @@ La password è solo per il database di test e non deve essere riutilizzata in pr
 
 Esito locale aggiornato a ogni release con conteggio riportato nella pull request.
 
-- percorsi multipli strutturati, plesso principale univoco, sezioni A–Z, migrazione campi testuali, aggiornamento riferimenti ministeriali con allowlist/staging/checksum/anteprima/rollback.
+- percorsi multipli strutturati, plesso principale univoco, sezioni A–Z, migrazione campi testuali, aggiornamento riferimenti ministeriali JSON preferito con fallback CSV/XML, download/parsing streaming, elaborazione a blocchi, tabelle normalizzate, delta, allowlist/staging/checksum/anteprima/rollback e rifiuto esplicito di pagine HTML al posto del dataset.

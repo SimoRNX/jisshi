@@ -9,6 +9,7 @@
 - [Attività pianificate](product/backlog.md)
 - [Ruoli e permessi](product/roles-permissions.md)
 - [Anagrafiche, relazioni e configurazione](product/registry-configuration.md)
+- [Integrazioni esterne](product/integrations.md)
 
 ## Architettura
 

@@ -805,6 +805,6 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,.btn:focus-visib
 .area-view>.section[data-area],.area-view>.empty-state[data-area],.area-view>.grid[data-area]{display:none}
 .area-overview>.section[data-area="overview"],.area-overview>.empty-state[data-area="overview"],.area-overview>.grid[data-area="overview"],
 .area-schools>.section[data-area="schools"],.area-references>.section[data-area="references"],
-.area-demo>.section[data-area="demo"],.area-system>.section[data-area="system"],
+.area-demo>.section[data-area="demo"],.area-integrations>.section[data-area="integrations"],.area-system>.section[data-area="system"],
 .area-valutazioni>.section[data-area="valutazioni"],.area-scrutini>.section[data-area="scrutini"]{display:block}
 .breadcrumb,.context-line{color:var(--j-muted);font-weight:650}
