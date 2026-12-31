@@ -8,7 +8,7 @@ declare(strict_types=1);
  * SHA-256 di ogni file. Non contiene config, storage, test o workflow.
  */
 $root = dirname(__DIR__);
-$version = $argv[1] ?? '0.1.1';
+$version = $argv[1] ?? '0.1.2';
 $outputDir = $argv[2] ?? ($root . '/dist');
 if (!preg_match('/^\d+\.\d+\.\d+$/', $version)) {
     fwrite(STDERR, "Versione non valida: $version\n");

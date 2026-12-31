@@ -8,7 +8,7 @@ declare(strict_types=1);
  * funzioni PHP modulari e CSS/JS/Bootstrap sono asset separati in public/.
  */
 
-const JISSHI_VERSION = '0.1.1';
+const JISSHI_VERSION = '0.1.2';
 const JISSHI_ROOT = __DIR__ . '/..';
 const CONFIG_FILE = JISSHI_ROOT . '/jisshi-config.php';
 
@@ -28,7 +28,7 @@ function csp_nonce(): string {
 }
 function security_headers(bool $private = true): void {
     if (headers_sent()) return;
-    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-" . csp_nonce() . "'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-" . csp_nonce() . "'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
     header('X-Content-Type-Options: nosniff');
     header('X-Frame-Options: DENY');
     header('Referrer-Policy: no-referrer');
@@ -367,7 +367,7 @@ function remove_demo(PDO $pdo, array $config): int {
 function icon(string $name): string {
     $allowed = ['house','building','people','journal-text','gear','download','upload','shield-check','arrow-repeat','check-circle','exclamation-triangle','box-arrow-right'];
     if (!in_array($name, $allowed, true)) $name = 'house';
-    return '<svg class="jisshi-icon" aria-hidden="true" focusable="false"><use href="public/assets/vendor/bootstrap-icons/bootstrap-icons.svg#bi-'.$name.'"></use></svg>';
+    return '<svg class="jisshi-icon" aria-hidden="true" focusable="false"><use href="public/assets/vendor/bootstrap-icons/bootstrap-icons.svg?v='.JISSHI_VERSION.'#bi-'.$name.'"></use></svg>';
 }
 
 function layout(string $title, string $body, ?array $user = null, ?array $memberships = null, ?array $context = null, bool $platform = false, bool $superadmin = false): void {
@@ -435,12 +435,12 @@ function layout(string $title, string $body, ?array $user = null, ?array $member
     echo '<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
         . '<title>'.h($title).' · Jisshi</title><meta name="description" content="Piattaforma scolastica open source per registro elettronico e servizi per istituzioni scolastiche.">'
         . '<link rel="manifest" href="?route=manifest"><meta name="theme-color" content="#101c2e">'
-        . '<link href="public/assets/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">'
-        . '<link href="public/assets/css/jisshi.css" rel="stylesheet"></head><body class="'.$bodyClass.'">'
+        . '<link href="public/assets/vendor/bootstrap/css/bootstrap.min.css?v='.JISSHI_VERSION.'" rel="stylesheet">'
+        . '<link href="public/assets/css/jisshi.css?v='.JISSHI_VERSION.'" rel="stylesheet"></head><body class="'.$bodyClass.'">'
         . '<a class="skip-link" href="#contenuto">Vai al contenuto</a>'
         . ($user ? $shell : '<main id="contenuto" tabindex="-1">'.$body.'</main>')
-        . '<script src="public/assets/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>'
-        . '<script src="public/assets/js/jisshi.js"></script></body></html>';
+        . '<script src="public/assets/vendor/bootstrap/js/bootstrap.bundle.min.js?v='.JISSHI_VERSION.'"></script>'
+        . '<script src="public/assets/js/jisshi.js?v='.JISSHI_VERSION.'"></script></body></html>';
 }
 
 function csrf_token(): string {
@@ -634,7 +634,7 @@ function process_jobs(PDO $pdo, array $config, int $limit = 20, int $budgetSecon
         $lock->execute([date('Y-m-d H:i:s', time() + 120), $job['id'], now()]);
         if ($lock->rowCount() === 0) continue;
         try {
-            // Nella versione 0.1.1 i job registrano manutenzione e notifiche interne.
+            // Nella versione 0.1.2 i job registrano manutenzione e notifiche interne.
             $done = $pdo->prepare('UPDATE ' . table($config, 'jobs') . ' SET status="done", locked_until=NULL, last_error=NULL WHERE id=?');
             $done->execute([$job['id']]);
             $processed++;
