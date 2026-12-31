@@ -2,6 +2,17 @@
 
 Tutte le modifiche rilevanti di Jisshi sono documentate qui e nelle release GitHub.
 
+## Non rilasciato
+
+### Interfaccia
+
+- design system professionale, semplice e maturo basato su Bootstrap 5.3.8 e Bootstrap Icons locali;
+- shell con navigazione laterale desktop, barra contestuale e navigazione mobile inferiore;
+- installer, bootstrap e accesso con layout guidato coerente;
+- dashboard, piattaforma, registro, tabelle, moduli e stati vuoti riorganizzati per gerarchia e leggibilità;
+- appello con controlli di presenza espliciti e accessibili;
+- focus visibile, collegamento di salto al contenuto, etichette ARIA e target touch adeguati.
+
 ## 0.1.0
 
 ### Installazione e piattaforma

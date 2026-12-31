@@ -39,20 +39,25 @@ function jb_require_csrf(): void {
 function jb_page(string $title, string $body, int $status = 200): void {
     http_response_code($status); jb_headers();
     echo '<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-        . '<title>' . jb_h($title) . ' · Jisshi</title><style>'
-        . ':root{--bg:#f7f7f5;--surface:#fff;--text:#202124;--muted:#667085;--line:#e7e5e0;--brand:#5b5bd6;--brand-dark:#4545b8;--danger:#b3261e;--danger-bg:#fce8e6;--ok-bg:#e6f4ea}'
-        . '*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.55}'
-        . 'main{width:min(780px,100%);margin:0 auto;padding:32px 18px 72px}.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:21px;margin-bottom:56px}'
-        . '.mark{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;background:var(--brand);color:#fff}h1{font-size:clamp(34px,7vw,54px);line-height:1.05;letter-spacing:-.045em;margin:8px 0 14px}'
-        . '.lead{color:var(--muted);font-size:18px;max-width:680px}.card{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:clamp(22px,5vw,36px);margin-top:26px}'
-        . '.eyebrow{color:var(--brand);font-weight:800;letter-spacing:.1em;text-transform:uppercase;font-size:12px}label{display:block;font-weight:700;margin:18px 0}input{width:100%;min-height:48px;margin-top:7px;padding:11px 13px;border:1px solid #d8d5cf;border-radius:12px;font:inherit}'
-        . 'button,.button{min-height:48px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:12px;padding:11px 18px;background:var(--brand);color:#fff;font-weight:800;text-decoration:none;cursor:pointer}'
-        . 'button.secondary{background:#fff;color:var(--text);border:1px solid var(--line)}button.danger{background:var(--danger-bg);color:var(--danger)}button:hover{background:var(--brand-dark)}button.secondary:hover{background:#f4f4f2}'
-        . '.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}.alert{border-radius:14px;padding:15px 17px;margin:18px 0}.error{background:var(--danger-bg);color:#7a1f1a}.success{background:var(--ok-bg);color:#0d652d}'
-        . '.checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:24px 0}.check{display:flex;justify-content:space-between;gap:12px;background:#fbfbfa;border:1px solid var(--line);border-radius:14px;padding:13px}.muted{color:var(--muted)}code{overflow-wrap:anywhere}'
-        . '@media(max-width:640px){.checks{grid-template-columns:1fr}.brand{margin-bottom:36px}}</style></head><body><main>'
-        . '<div class="brand"><span class="mark">J</span> Jisshi</div>' . $body . '</main></body></html>';
+        . '<title>' . jb_h($title) . ' · Jisshi</title><meta name="theme-color" content="#101c2e"><style>'
+        . ':root{--bg:#f3f5f8;--surface:#fff;--soft:#f8fafc;--text:#172033;--muted:#5f6b7d;--line:#d9dee8;--line-strong:#c3ccd9;--brand:#2451c6;--brand-dark:#1d43a8;--brand-soft:#e8eefc;--navy:#101c2e;--danger:#b42318;--danger-bg:#feecea;--ok:#137547;--ok-bg:#e5f4ec;--warn:#955f00;--warn-bg:#fff3d6}'
+        . '*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;line-height:1.55;-webkit-font-smoothing:antialiased}'
+        . '.shell{min-height:100vh;display:grid;grid-template-columns:minmax(320px,40%) 1fr}.aside{display:flex;flex-direction:column;padding:clamp(28px,5vw,56px);background:var(--navy);color:#fff}.brand{display:flex;align-items:center;gap:11px;font-weight:800;font-size:20px;letter-spacing:-.025em}.mark{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--brand);color:#fff}.aside-copy{max-width:500px;margin:auto 0;padding:64px 0}.aside-copy .eyebrow{color:#9fb6e8}.aside-copy h2{font-size:clamp(34px,4.5vw,52px);line-height:1.08;letter-spacing:-.04em;margin:0}.aside-copy p{color:#c8d3e4;font-size:17px;margin:18px 0 0}.points{display:grid;gap:14px;margin:0;padding:0;list-style:none;color:#dbe4f2}.points li{display:flex;gap:11px}.points span:first-child{color:#9fb6e8;font-weight:800}'
+        . 'main{min-width:0;padding:clamp(28px,5vw,64px)}.panel{width:min(820px,100%);margin:0 auto}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:28px}.pill{display:inline-flex;align-items:center;min-height:28px;padding:3px 10px;border-radius:999px;background:var(--brand-soft);color:var(--brand-dark);font-size:12.5px;font-weight:750}'
+        . 'h1{font-size:clamp(32px,4vw,44px);line-height:1.12;letter-spacing:-.035em;margin:0}.lead{color:var(--muted);font-size:16px;max-width:720px;margin:12px 0 26px}.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:clamp(22px,4vw,36px);margin-top:18px;box-shadow:0 1px 2px rgba(16,28,46,.04),0 8px 24px rgba(16,28,46,.04)}.card h2{font-size:21px;letter-spacing:-.02em;margin:0 0 8px}'
+        . '.eyebrow{color:var(--brand);font-weight:800;letter-spacing:.11em;text-transform:uppercase;font-size:12px;margin-bottom:8px}label{display:block;font-weight:700;font-size:14px;margin:18px 0}input{width:100%;min-height:46px;margin-top:7px;padding:10px 12px;border:1px solid var(--line-strong);border-radius:9px;background:#fff;color:var(--text);font:inherit}input:focus{border-color:var(--brand);outline:3px solid rgba(36,81,198,.18);outline-offset:0}'
+        . 'button,.button{min-height:44px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--brand);border-radius:9px;padding:9px 16px;background:var(--brand);color:#fff;font-weight:750;text-decoration:none;cursor:pointer}button.secondary,.button.secondary{background:#fff;color:var(--text);border-color:var(--line-strong)}button.danger{background:var(--danger-bg);color:var(--danger);border-color:#f3c4c0}button:hover,.button:hover{background:var(--brand-dark);color:#fff}button.secondary:hover,.button.secondary:hover{background:var(--soft);color:var(--text)}:focus-visible{outline:3px solid rgba(36,81,198,.38);outline-offset:2px}'
+        . '.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}.alert{border:1px solid transparent;border-radius:11px;padding:14px 16px;margin:18px 0}.error{background:var(--danger-bg);border-color:#f3c4c0;color:#7a271a}.success{background:var(--ok-bg);border-color:#bfe3cf;color:#0d5c36}'
+        . '.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:28px 0;padding:0;list-style:none}.steps li{padding-top:10px;border-top:4px solid var(--line);color:var(--muted);font-size:13px;font-weight:750}.steps li.done{border-color:var(--ok);color:var(--text)}.steps li.current{border-color:var(--brand);color:var(--text)}'
+        . '.checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:22px 0}.check{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:13px 14px}.check small{display:block;color:var(--muted);font-weight:500}.badge{display:inline-flex;align-items:center;min-height:28px;padding:3px 9px;border-radius:999px;background:var(--ok-bg);color:var(--ok);font-size:12.5px;font-weight:750;white-space:nowrap}.badge.warn{background:var(--warn-bg);color:var(--warn)}.badge.bad{background:var(--danger-bg);color:var(--danger)}.muted{color:var(--muted)}code{overflow-wrap:anywhere}'
+        . '@media(max-width:860px){.shell{display:block}.aside{padding:20px}.aside-copy,.points{display:none}main{padding:28px 16px 48px}.checks{grid-template-columns:1fr}.steps{gap:8px}.steps li{font-size:12px}.actions button,.actions .button{width:100%}}'
+        . '@media(prefers-reduced-motion:reduce){*{transition-duration:.01ms!important;animation-duration:.01ms!important}}</style></head><body>'
+        . '<div class="shell"><aside class="aside"><div class="brand"><span class="mark" aria-hidden="true">J</span><span>Jisshi</span></div>'
+        . '<div class="aside-copy"><div class="eyebrow">Installazione guidata</div><h2>La piattaforma, pronta senza complessità.</h2><p>Pacchetto verificato, database e superadmin in un percorso breve. Nessuna scuola viene creata durante l’installazione.</p></div>'
+        . '<ul class="points"><li><span aria-hidden="true">✓</span><span>Checksum e manifest verificati</span></li><li><span aria-hidden="true">✓</span><span>Hosting condiviso PHP/MySQL</span></li><li><span aria-hidden="true">✓</span><span>Aggiornamenti e rollback dal superadmin</span></li></ul></aside>'
+        . '<main id="contenuto"><div class="panel"><div class="top"><span class="pill">Versione ' . JISSHI_BOOTSTRAP_VERSION . '</span><span class="muted">Bootstrap installer</span></div>' . $body . '</div></main></div></body></html>';
 }
+
 function jb_error_page(string $message, int $status = 400): void {
     jb_page('Operazione non riuscita', '<div class="eyebrow">Bootstrap</div><h1>Non è stato possibile continuare.</h1>'
         . '<div class="alert error">' . jb_h($message) . '</div>'
@@ -368,13 +373,17 @@ function jb_installer_page(): void {
         ['ZipArchive', class_exists('ZipArchive')],['Download HTTPS', function_exists('curl_init') || (bool)ini_get('allow_url_fopen')],
         ['Cartella scrivibile', is_writable(JISSHI_ROOT)],['Cron', true]];
     $checkHtml = '';
-    foreach ($checks as [$name, $ok]) $checkHtml .= '<div class="check"><strong>' . jb_h($name) . '</strong><span>' . ($name === 'Cron' ? 'Facoltativo' : ($ok ? 'OK' : 'Da verificare')) . '</span></div>';
+    foreach ($checks as [$name, $ok]) {
+        $badge = $name === 'Cron' ? '<span class="badge warn">Facoltativo</span>' : ($ok ? '<span class="badge">Pronto</span>' : '<span class="badge bad">Da verificare</span>');
+        $checkHtml .= '<div class="check"><div><strong>' . jb_h($name) . '</strong><small>' . ($name === 'Cron' ? 'Non indispensabile' : 'Requisito di installazione') . '</small></div>' . $badge . '</div>';
+    }
     $title = $hasConfig && !$hasApp ? 'Aggiorna il pacchetto Jisshi.' : 'Installa Jisshi.';
     $lead = $hasConfig && !$hasApp
         ? 'È presente una configurazione precedente. Il bootstrap scaricherà il pacchetto applicativo separato preservando configurazione, storage e database.'
         : 'Questo piccolo file non contiene tutta l’applicazione: scarica da GitHub Releases il pacchetto Jisshi verificato, lo estrae e poi avvia l’installer della piattaforma vuota con superadmin.';
-    $body = '<div class="eyebrow">Bootstrap installer</div><h1>' . jb_h($title) . '</h1><p class="lead">' . jb_h($lead) . '</p>'
-        . '<section class="card"><h2>Verifica hosting</h2><div class="checks">' . $checkHtml . '</div>'
+    $body = '<div class="eyebrow">Configurazione</div><h1>' . jb_h($title) . '</h1><p class="lead">' . jb_h($lead) . '</p>'
+        . '<ol class="steps" aria-label="Avanzamento installazione"><li class="done">1 · Requisiti</li><li class="current" aria-current="step">2 · Pacchetto</li><li>3 · Superadmin</li></ol>'
+        . '<section class="card"><h2>Verifica hosting</h2><p class="muted">Controlli disponibili prima del download e dell’estrazione.</p><div class="checks">' . $checkHtml . '</div>'
         . '<p class="muted">Repository ufficiale: <code>github.com/' . JISSHI_GITHUB_REPO . '</code>. Il pacchetto viene accettato solo con SHA-256 e manifest validi.</p>'
         . '<form method="post"><input type="hidden" name="_csrf" value="' . jb_h(jb_csrf()) . '"><input type="hidden" name="action" value="bootstrap_install">'
         . '<div class="actions"><button type="submit">Scarica e installa da GitHub</button></div></form></section>'
