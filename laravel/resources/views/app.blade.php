@@ -1,0 +1,1 @@
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Jisshi</title></head><body><main><h1>Jisshi</h1><p>Runtime Laravel in migrazione controllata.</p></main></body></html>
