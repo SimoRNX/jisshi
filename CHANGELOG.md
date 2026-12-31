@@ -2,6 +2,15 @@
 
 Tutte le modifiche rilevanti di Jisshi sono documentate qui e nelle release GitHub.
 
+## 0.1.2
+
+### Correzione interfaccia
+
+- corretta la Content Security Policy applicativa: i fogli di stile locali Bootstrap e Jisshi sono ora consentiti con `style-src 'self'`;
+- rimossa l'autorizzazione agli stili inline nella CSP applicativa;
+- URL di CSS, JavaScript e sprite icone versionati con la versione applicativa, per evitare cache obsolete dopo l'aggiornamento;
+- aggiunti controlli automatici di regressione sulla direttiva degli stili, sull'header CSP in risposta e sugli asset presenti e serviti dopo l'aggiornamento.
+
 ## 0.1.1
 
 ### Interfaccia
