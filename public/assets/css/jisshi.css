@@ -759,3 +759,52 @@ code{overflow-wrap:anywhere}
 .toggle-chip input:focus-visible+span{outline:3px solid rgba(36,81,198,.38);outline-offset:2px}
 fieldset{border:0;padding:0;margin:0}
 legend{font-weight:750}
+
+.multi-select{border:0;padding:0;margin:0;min-width:0}
+.multi-select legend{font-weight:750;margin-bottom:8px}
+.multi-select-menu{position:relative;margin:0}
+.multi-select-menu summary{display:flex;justify-content:space-between;gap:16px;align-items:center;min-height:48px;padding:10px 14px;border:1px solid var(--j-line-strong);border-radius:10px;background:#fff;cursor:pointer;list-style:none}
+.multi-select-menu summary::-webkit-details-marker{display:none}
+.multi-select-menu summary::after{content:"▾";color:var(--j-muted);font-weight:800}
+.multi-select-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px;padding:12px;border:1px solid var(--j-line);border-radius:12px;background:var(--j-surface-soft)}
+.multi-select-option{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--j-line);border-radius:10px;background:#fff;cursor:pointer}
+.multi-select-option input{margin-top:4px;width:20px;height:20px;flex:0 0 auto}
+.multi-select-option strong,.multi-select-option small{display:block}
+.multi-select-option small{color:var(--j-muted);font-weight:600}
+.campus-fieldset{border:1px solid var(--j-line);border-radius:12px;padding:18px;margin:0;background:var(--j-surface-soft)}
+.campus-fieldset legend{font-weight:800;padding:0 6px}
+.linked-campuses{margin-top:20px;padding-top:18px;border-top:1px solid var(--j-line)}
+.linked-campuses h4{margin:0 0 10px}
+.campus-list{display:grid;gap:8px;margin-bottom:12px}
+@media(max-width:760px){.multi-select-options{grid-template-columns:1fr}.multi-select-menu summary{align-items:flex-start}}
+
+/* Controlli omologati */
+:root{--j-control-height:48px;--j-control-padding-y:11px;--j-control-padding-x:14px;--j-control-radius:10px;--j-control-font-size:16px;--j-control-line-height:1.35}
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),select,textarea,.btn,button.btn,a.btn,.multi-select-menu summary,.context-form select{
+  min-height:var(--j-control-height);height:var(--j-control-height);padding:var(--j-control-padding-y) var(--j-control-padding-x);
+  border-radius:var(--j-control-radius);font-size:var(--j-control-font-size);line-height:var(--j-control-line-height);box-sizing:border-box}
+textarea{height:auto;min-height:112px}
+textarea[rows="1"]{height:var(--j-control-height);min-height:var(--j-control-height);resize:vertical}
+select{padding-right:38px}
+.btn,button.btn,a.btn{display:inline-flex;align-items:center;justify-content:center}
+input:disabled,select:disabled,textarea:disabled,.btn:disabled,.btn[aria-disabled="true"]{opacity:.58;cursor:not-allowed;background:var(--j-surface-muted)}
+input[aria-invalid="true"],select[aria-invalid="true"],textarea[aria-invalid="true"],.is-invalid{border-color:#c24135!important;box-shadow:0 0 0 3px rgba(194,65,53,.14)}
+input:focus-visible,select:focus-visible,textarea:focus-visible,.btn:focus-visible,.multi-select-menu summary:focus-visible{outline:3px solid rgba(36,81,198,.28);outline-offset:1px;border-color:var(--j-brand)}
+.inline-form,.toolbar,.bulk-bar{align-items:end}
+.inline-form .btn,.toolbar .btn,.bulk-bar .btn,.action-row .btn{flex:0 0 auto}
+.school-card:target{outline:3px solid rgba(36,81,198,.35);outline-offset:3px}
+.update-banner{border:1px solid #b9c7e8;background:var(--j-brand-soft);border-radius:14px;padding:20px;margin:0 0 20px}
+.update-banner h2{margin:4px 0 8px}.update-notes{white-space:pre-wrap;background:#fff;border:1px solid var(--j-line);border-radius:10px;padding:14px;max-height:240px;overflow:auto}
+@media(max-width:760px){:root{--j-control-height:50px}input:not([type="checkbox"]):not([type="radio"]),select,textarea,.btn{width:100%}.inline-form .btn,.toolbar .btn,.bulk-bar .btn{width:100%}.context-form select{width:100%}}
+@media(prefers-color-scheme:dark){
+ :root{--j-bg:#0d1420;--j-surface:#162033;--j-surface-soft:#1b2942;--j-surface-muted:#22314d;--j-text:#edf2f8;--j-muted:#b7c2d4;--j-line:#31425f;--j-line-strong:#465b7d;--j-brand-soft:#1d335f}
+ body{background:var(--j-bg);color:var(--j-text)} input,select,textarea,.card,.school-card,.table-wrap,.multi-select-option,.update-notes{background:var(--j-surface);color:var(--j-text)}
+ label{color:var(--j-text)} .btn.secondary{background:var(--j-surface);color:var(--j-text)}
+}
+
+.area-view>.section[data-area],.area-view>.empty-state[data-area],.area-view>.grid[data-area]{display:none}
+.area-overview>.section[data-area="overview"],.area-overview>.empty-state[data-area="overview"],.area-overview>.grid[data-area="overview"],
+.area-schools>.section[data-area="schools"],.area-references>.section[data-area="references"],
+.area-demo>.section[data-area="demo"],.area-system>.section[data-area="system"],
+.area-valutazioni>.section[data-area="valutazioni"],.area-scrutini>.section[data-area="scrutini"]{display:block}
+.breadcrumb,.context-line{color:var(--j-muted);font-weight:650}

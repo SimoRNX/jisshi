@@ -8,7 +8,7 @@ declare(strict_types=1);
  * funzioni PHP modulari e CSS/JS/Bootstrap sono asset separati in public/.
  */
 
-const JISSHI_VERSION = '0.2.0';
+const JISSHI_VERSION = '0.3.0';
 if (!defined('JISSHI_ROOT')) define('JISSHI_ROOT', __DIR__ . '/..');
 if (!defined('CONFIG_FILE')) define('CONFIG_FILE', JISSHI_ROOT . '/jisshi-config.php');
 
@@ -107,7 +107,8 @@ function schema_sql(array $config): array {
         "CREATE TABLE IF NOT EXISTS {$t('students')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, person_id BIGINT UNSIGNED NULL, class_id BIGINT UNSIGNED NULL, identity_id BIGINT UNSIGNED NULL, code VARCHAR(60) NULL, first_name VARCHAR(100) NOT NULL, last_name VARCHAR(100) NOT NULL, birth_date DATE NULL, status VARCHAR(30) NOT NULL DEFAULT 'active', search_name VARCHAR(220) NULL, created_at DATETIME NULL, updated_at DATETIME NULL, UNIQUE KEY uq_student_tenant_id (tenant_id,id), UNIQUE KEY uq_student_code (tenant_id,code), KEY idx_student_tenant_class (tenant_id, class_id,status), KEY idx_student_identity (identity_id), KEY idx_student_person (tenant_id,person_id), KEY idx_student_search (tenant_id,search_name)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('guardians')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, person_id BIGINT UNSIGNED NULL, identity_id BIGINT UNSIGNED NULL, student_id BIGINT UNSIGNED NOT NULL, relation VARCHAR(80) NOT NULL DEFAULT 'Genitore', relation_type VARCHAR(40) NOT NULL DEFAULT 'parent', is_primary TINYINT(1) NOT NULL DEFAULT 0, parental_responsibility TINYINT(1) NOT NULL DEFAULT 1, can_pickup TINYINT(1) NOT NULL DEFAULT 0, can_view_grades TINYINT(1) NOT NULL DEFAULT 1, can_receive_communications TINYINT(1) NOT NULL DEFAULT 1, emergency_priority INT NULL, status VARCHAR(30) NOT NULL DEFAULT 'active', valid_from DATE NULL, valid_to DATE NULL, created_at DATETIME NULL, updated_at DATETIME NULL, UNIQUE KEY uq_guardian (tenant_id, identity_id, student_id), KEY idx_guardian_identity (identity_id,status), KEY idx_guardian_person (tenant_id,person_id,status), KEY idx_guardian_student (tenant_id,student_id,status)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('assignments')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, identity_id BIGINT UNSIGNED NOT NULL, person_id BIGINT UNSIGNED NULL, campus_id BIGINT UNSIGNED NOT NULL DEFAULT 0, academic_year_id BIGINT UNSIGNED NOT NULL DEFAULT 0, class_id BIGINT UNSIGNED NOT NULL, subject_id BIGINT UNSIGNED NOT NULL, assignment_role VARCHAR(40) NOT NULL DEFAULT 'teacher', status VARCHAR(30) NOT NULL DEFAULT 'active', valid_from DATE NULL, valid_to DATE NULL, weekly_hours DECIMAL(5,2) NULL, created_at DATETIME NULL, updated_at DATETIME NULL, UNIQUE KEY uq_assignment (tenant_id, identity_id, class_id, subject_id, assignment_role, academic_year_id), KEY idx_assignment_teacher (tenant_id, identity_id,status), KEY idx_assignment_class (tenant_id,class_id,status)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-        "CREATE TABLE IF NOT EXISTS {$t('campuses')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, code VARCHAR(40) NOT NULL, name VARCHAR(190) NOT NULL, address VARCHAR(255) NULL, city VARCHAR(120) NULL, postal_code VARCHAR(20) NULL, phone VARCHAR(60) NULL, email VARCHAR(190) NULL, reference_code VARCHAR(80) NULL, municipality_code VARCHAR(20) NULL, province VARCHAR(160) NULL, region VARCHAR(160) NULL, status VARCHAR(30) NOT NULL DEFAULT 'active', created_at DATETIME NULL, updated_at DATETIME NULL, UNIQUE KEY uq_campus_code (tenant_id,code), UNIQUE KEY uq_campus_tenant_id (tenant_id,id), KEY idx_campus_tenant (tenant_id,status)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS {$t('tenant_levels')} (tenant_id BIGINT UNSIGNED NOT NULL, level_code VARCHAR(40) NOT NULL, source VARCHAR(40) NOT NULL DEFAULT 'manual', status VARCHAR(30) NOT NULL DEFAULT 'active', created_at DATETIME NULL, updated_at DATETIME NULL, PRIMARY KEY (tenant_id,level_code), KEY idx_tenant_level (level_code,status)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS {$t('campuses')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, code VARCHAR(40) NOT NULL, name VARCHAR(190) NOT NULL, address VARCHAR(255) NULL, city VARCHAR(120) NULL, postal_code VARCHAR(20) NULL, phone VARCHAR(60) NULL, email VARCHAR(190) NULL, reference_code VARCHAR(80) NULL, municipality_code VARCHAR(20) NULL, province VARCHAR(160) NULL, region VARCHAR(160) NULL, is_primary TINYINT(1) NOT NULL DEFAULT 0, primary_tenant_id BIGINT UNSIGNED GENERATED ALWAYS AS (IF(is_primary=1,tenant_id,NULL)) STORED, status VARCHAR(30) NOT NULL DEFAULT 'active', created_at DATETIME NULL, updated_at DATETIME NULL, UNIQUE KEY uq_campus_code (tenant_id,code), UNIQUE KEY uq_campus_tenant_id (tenant_id,id), UNIQUE KEY uq_campus_primary (primary_tenant_id), KEY idx_campus_tenant (tenant_id,status,is_primary)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('academic_years')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, label VARCHAR(30) NOT NULL, starts_on DATE NOT NULL, ends_on DATE NOT NULL, status VARCHAR(30) NOT NULL DEFAULT 'active', is_current TINYINT(1) NOT NULL DEFAULT 0, created_at DATETIME NULL, updated_at DATETIME NULL, UNIQUE KEY uq_year_label (tenant_id,label), UNIQUE KEY uq_year_tenant_id (tenant_id,id), KEY idx_year_tenant (tenant_id,status,is_current)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('people')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, identity_id BIGINT UNSIGNED NULL, first_name VARCHAR(100) NOT NULL, last_name VARCHAR(100) NOT NULL, birth_date DATE NULL, birth_place VARCHAR(160) NULL, fiscal_code_hash CHAR(64) NULL, email VARCHAR(190) NULL, phone VARCHAR(60) NULL, address VARCHAR(255) NULL, city VARCHAR(120) NULL, postal_code VARCHAR(20) NULL, person_type VARCHAR(40) NOT NULL DEFAULT 'other', status VARCHAR(30) NOT NULL DEFAULT 'active', search_name VARCHAR(240) NULL, created_at DATETIME NULL, updated_at DATETIME NULL, UNIQUE KEY uq_person_tenant_id (tenant_id,id), UNIQUE KEY uq_person_fiscal (tenant_id,fiscal_code_hash), UNIQUE KEY uq_person_identity (tenant_id,identity_id), KEY idx_person_tenant (tenant_id,status,person_type), KEY idx_person_search (tenant_id,search_name), KEY idx_person_email (tenant_id,email)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('enrollments')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, student_id BIGINT UNSIGNED NOT NULL, class_id BIGINT UNSIGNED NULL, campus_id BIGINT UNSIGNED NOT NULL DEFAULT 0, academic_year_id BIGINT UNSIGNED NOT NULL DEFAULT 0, status VARCHAR(30) NOT NULL DEFAULT 'active', enrollment_type VARCHAR(40) NOT NULL DEFAULT 'ordinary', valid_from DATE NOT NULL, valid_to DATE NULL, previous_class_id BIGINT UNSIGNED NULL, source VARCHAR(60) NULL, created_by BIGINT UNSIGNED NULL, created_at DATETIME NULL, updated_at DATETIME NULL, KEY idx_enrollment_student (tenant_id,student_id,status,valid_from), KEY idx_enrollment_class (tenant_id,class_id,status), KEY idx_enrollment_year (tenant_id,academic_year_id,status)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
@@ -119,6 +120,9 @@ function schema_sql(array $config): array {
         "CREATE TABLE IF NOT EXISTS {$t('lessons')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, class_id BIGINT UNSIGNED NOT NULL, subject_id BIGINT UNSIGNED NOT NULL, teacher_id BIGINT UNSIGNED NOT NULL, lesson_date DATE NOT NULL, starts_at TIME NOT NULL, ends_at TIME NOT NULL, topic TEXT NULL, homework TEXT NULL, notes TEXT NULL, signed_at DATETIME NULL, KEY idx_lesson_tenant_date (tenant_id, lesson_date), KEY idx_lesson_teacher (tenant_id, teacher_id, lesson_date)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('attendance')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, lesson_id BIGINT UNSIGNED NOT NULL, student_id BIGINT UNSIGNED NOT NULL, status VARCHAR(30) NOT NULL DEFAULT 'present', note VARCHAR(255) NULL, UNIQUE KEY uq_attendance (tenant_id, lesson_id, student_id), KEY idx_attendance_student (tenant_id, student_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('grades')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, student_id BIGINT UNSIGNED NOT NULL, subject_id BIGINT UNSIGNED NOT NULL, teacher_id BIGINT UNSIGNED NOT NULL, grade_date DATE NOT NULL, value VARCHAR(20) NOT NULL, description VARCHAR(255) NULL, published TINYINT(1) NOT NULL DEFAULT 1, KEY idx_grade_student (tenant_id, student_id), KEY idx_grade_teacher (tenant_id, teacher_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS {$t('assessment_periods')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, academic_year_id BIGINT UNSIGNED NOT NULL DEFAULT 0, name VARCHAR(120) NOT NULL, period_type VARCHAR(40) NOT NULL DEFAULT 'quadrimestre', starts_on DATE NOT NULL, ends_on DATE NOT NULL, status VARCHAR(30) NOT NULL DEFAULT 'open', created_at DATETIME NULL, updated_at DATETIME NULL, UNIQUE KEY uq_period (tenant_id,academic_year_id,name), KEY idx_period_tenant (tenant_id,status)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS {$t('report_cards')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, period_id BIGINT UNSIGNED NOT NULL, class_id BIGINT UNSIGNED NULL, student_id BIGINT UNSIGNED NOT NULL, status VARCHAR(30) NOT NULL DEFAULT 'draft', outcome VARCHAR(60) NULL, general_judgment TEXT NULL, behavior VARCHAR(80) NULL, absences INT NOT NULL DEFAULT 0, published_at DATETIME NULL, approved_by BIGINT UNSIGNED NULL, created_at DATETIME NULL, updated_at DATETIME NULL, UNIQUE KEY uq_report_card (tenant_id,period_id,student_id), KEY idx_report_tenant (tenant_id,status)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS {$t('report_card_items')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, report_card_id BIGINT UNSIGNED NOT NULL, subject_id BIGINT UNSIGNED NOT NULL, proposed_value VARCHAR(40) NULL, final_value VARCHAR(40) NULL, competency TEXT NULL, notes TEXT NULL, created_at DATETIME NULL, updated_at DATETIME NULL, UNIQUE KEY uq_report_item (tenant_id,report_card_id,subject_id), KEY idx_report_item (tenant_id,report_card_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('communications')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, class_id BIGINT UNSIGNED NULL, author_id BIGINT UNSIGNED NOT NULL, title VARCHAR(190) NOT NULL, body TEXT NOT NULL, created_at DATETIME NOT NULL, KEY idx_comm_tenant (tenant_id, created_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('communication_reads')} (communication_id BIGINT UNSIGNED NOT NULL, identity_id BIGINT UNSIGNED NOT NULL, read_at DATETIME NOT NULL, PRIMARY KEY (communication_id, identity_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('justifications')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, student_id BIGINT UNSIGNED NOT NULL, guardian_id BIGINT UNSIGNED NOT NULL, date_from DATE NOT NULL, date_to DATE NOT NULL, reason TEXT NOT NULL, status VARCHAR(30) NOT NULL DEFAULT 'pending', created_at DATETIME NOT NULL, KEY idx_just_tenant (tenant_id, status)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
@@ -187,17 +191,129 @@ function current_academic_year_dates(): array {
     $startYear=$month>=9?$year:$year-1;
     return [$startYear.'/'.($startYear+1),$startYear.'-09-01',($startYear+1).'-08-31'];
 }
+function level_codes_from_text(?string $text): array {
+    $normalized=' '.normalize_search((string)$text).' ';
+    $aliases=[
+        'nido'=>['nido','sezione primavera'],
+        'infanzia'=>['infanzia','scuola dell infanzia'],
+        'primaria'=>['primaria','elementare'],
+        'secondaria_1'=>['secondaria 1','secondaria i grado','secondaria di primo grado','secondaria primo grado','media','medie'],
+        'secondaria_2'=>['secondaria 2','secondaria ii grado','secondaria di secondo grado','secondaria secondo grado','superiore','superiori','liceo','istituto tecnico','istituto professionale'],
+        'cpia'=>['cpia','educazione adulti'],
+        'iefp'=>['iefp','formazione professionale'],
+        'afam'=>['afam'],
+        'altro'=>['altro percorso'],
+    ];
+    $codes=[];
+    foreach($aliases as $code=>$terms)foreach($terms as $term)if(str_contains($normalized,' '.$term.' ')||str_contains($normalized,' '.$term.',')){$codes[]=$code;break;}
+    return $codes;
+}
+function selected_level_codes(mixed $values,array $fallback=[]): array {
+    if(is_string($values))$values=preg_split('/[,;]+/',$values)?:[];
+    if(!is_array($values))$values=[];
+    $codes=[];
+    foreach($values as $value){
+        $value=trim((string)$value);
+        if(isset(school_presets()[$value]))$codes[]=$value;
+        else $codes=array_merge($codes,level_codes_from_text($value));
+    }
+    $codes=array_values(array_unique($codes));
+    return $codes?:array_values(array_unique(array_filter($fallback,fn($c)=>isset(school_presets()[$c]))));
+}
+function tenant_level_codes(PDO $pdo,array $config,int $tenantId): array {
+    try{$rows=fetch_all($pdo,'SELECT level_code FROM '.table($config,'tenant_levels').' WHERE tenant_id=? AND status=\'active\' ORDER BY level_code',[$tenantId]);}
+    catch(Throwable){return [];}
+    $order=array_keys(school_presets());$codes=array_column($rows,'level_code');
+    usort($codes,fn($a,$b)=>array_search($a,$order,true)<=>array_search($b,$order,true));
+    return array_values(array_filter($codes,fn($c)=>isset(school_presets()[$c])));
+}
+function tenant_levels_label(array $codes): string {
+    return implode(', ',array_map(fn($c)=>school_presets()[$c]['label']??$c,$codes));
+}
+function sync_tenant_levels(PDO $pdo,array $config,int $tenantId,array $codes,string $source='manual'): array {
+    $codes=selected_level_codes($codes);
+    execute_sql($pdo,'DELETE FROM '.table($config,'tenant_levels').' WHERE tenant_id=?',[$tenantId]);
+    foreach($codes as $code)execute_sql($pdo,'INSERT INTO '.table($config,'tenant_levels').' (tenant_id,level_code,source,status,created_at,updated_at) VALUES (?,?,?,?,?,?)',[$tenantId,$code,$source,'active',now(),now()]);
+    execute_sql($pdo,'UPDATE '.table($config,'tenants').' SET levels=?,updated_at=? WHERE id=?',[tenant_levels_label($codes),now(),$tenantId]);
+    return $codes;
+}
+function level_multiselect(array $selected,string $name='level_codes'): string {
+    $selected=selected_level_codes($selected);
+    $labels=tenant_levels_label($selected);
+    $html='<fieldset class="full multi-select"><legend>Percorsi presenti nell’istituto</legend>'
+        .'<details class="multi-select-menu"><summary><span>'.h($labels?:'Seleziona uno o più percorsi').'</span><span class="muted">'.count($selected).' selezionati</span></summary><div class="multi-select-options" role="group" aria-label="Percorsi presenti nell’istituto">';
+    foreach(school_presets() as $code=>$preset){
+        $html.='<label class="multi-select-option"><input type="checkbox" name="'.h($name).'[]" value="'.h($code).'"'.(in_array($code,$selected,true)?' checked':'').'><span><strong>'.h($preset['label']).'</strong><small>'.$preset['years'].' anni</small></span></label>';
+    }
+    return $html.'</div></details><span class="field-help">Un istituto può comprendere più percorsi. Seleziona tutte le voci applicabili; i valori restano modificabili senza reinserirli.</span></fieldset>';
+}
+function primary_campus(PDO $pdo,array $config,int $tenantId): ?array {
+    return fetch_one($pdo,'SELECT * FROM '.table($config,'campuses').' WHERE tenant_id=? AND is_primary=1 ORDER BY id LIMIT 1',[$tenantId]);
+}
+function set_primary_campus(PDO $pdo,array $config,int $tenantId,int $campusId,?int $actorId=null): void {
+    $campus=fetch_one($pdo,'SELECT * FROM '.table($config,'campuses').' WHERE id=? AND tenant_id=?',[$campusId,$tenantId]);
+    if(!$campus)throw new ValidationException('Plesso non trovato per questa istituzione.');
+    if(($campus['status']??'active')==='archived')throw new ValidationException('Un plesso archiviato non può essere principale.');
+    $previous=primary_campus($pdo,$config,$tenantId);
+    if($previous && (int)$previous['id']===$campusId)return;
+    execute_sql($pdo,'UPDATE '.table($config,'campuses').' SET is_primary=0,updated_at=? WHERE tenant_id=? AND is_primary=1',[now(),$tenantId]);
+    execute_sql($pdo,'UPDATE '.table($config,'campuses').' SET is_primary=1,updated_at=? WHERE id=? AND tenant_id=?',[now(),$campusId,$tenantId]);
+    record_history($pdo,$config,$tenantId,'campus',$campusId,'primary_changed',$actorId,'previous:'.(int)($previous['id']??0));
+    audit($pdo,$config,$tenantId,$actorId,'campus_primary_changed',(string)$campusId);
+}
+function ensure_primary_campus(PDO $pdo,array $config,int $tenantId): ?array {
+    $campuses=fetch_all($pdo,'SELECT * FROM '.table($config,'campuses').' WHERE tenant_id=? ORDER BY (status=\'active\') DESC,is_primary DESC,id',[$tenantId]);
+    if(!$campuses)return null;
+    $primaries=array_values(array_filter($campuses,fn($c)=>(int)($c['is_primary']??0)===1));
+    $candidate=null;
+    foreach($campuses as $campus)if(($campus['status']??'active')==='active'){$candidate=$campus;break;}
+    $candidate??=$campuses[0];
+    if(count($primaries)!==1 || (int)$primaries[0]['id']!==(int)$candidate['id'] && ($primaries[0]['status']??'')==='archived'){
+        execute_sql($pdo,'UPDATE '.table($config,'campuses').' SET is_primary=0,updated_at=? WHERE tenant_id=? AND is_primary=1',[now(),$tenantId]);
+        execute_sql($pdo,'UPDATE '.table($config,'campuses').' SET is_primary=1,updated_at=? WHERE id=? AND tenant_id=?',[now(),(int)$candidate['id'],$tenantId]);
+    }
+    return primary_campus($pdo,$config,$tenantId);
+}
+function campus_code_candidate(PDO $pdo,array $config,int $tenantId,string $name,string $preferred=''): string {
+    $base=strtoupper((string)preg_replace('/[^A-Z0-9_-]/','',normalize_search($preferred?:$name)));
+    $base=substr($base?:'SEDE',0,32);
+    $code=$base;$suffix=2;
+    while(fetch_one($pdo,'SELECT id FROM '.table($config,'campuses').' WHERE tenant_id=? AND code=?',[$tenantId,$code]))$code=substr($base,0,28).'-'.$suffix++;
+    return $code;
+}
+function sync_legacy_campuses(PDO $pdo,array $config,array $tenant): ?array {
+    $tenantId=(int)$tenant['id'];
+    $names=array_values(array_unique(array_filter(array_map('trim',preg_split('/[,;]+/',(string)($tenant['campuses']??''))?:[]))));
+    foreach($names as $name){
+        if(fetch_one($pdo,'SELECT id FROM '.table($config,'campuses').' WHERE tenant_id=? AND LOWER(name)=LOWER(?)',[$tenantId,$name]))continue;
+        $code=campus_code_candidate($pdo,$config,$tenantId,$name,$name==='Sede centrale'?'SEDE':'');
+        execute_sql($pdo,'INSERT INTO '.table($config,'campuses').' (tenant_id,code,name,is_primary,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)',[$tenantId,$code,$name,0,'active',now(),now()]);
+    }
+    $primary=ensure_primary_campus($pdo,$config,$tenantId);
+    if($primary){
+        $labels=array_column(fetch_all($pdo,'SELECT name FROM '.table($config,'campuses').' WHERE tenant_id=? ORDER BY is_primary DESC,name',[$tenantId]),'name');
+        execute_sql($pdo,'UPDATE '.table($config,'tenants').' SET campuses=?,updated_at=? WHERE id=?',[implode(', ',$labels),now(),$tenantId]);
+    }
+    return $primary;
+}
+
 function backfill_registry(PDO $pdo,array $config): void {
     $tenants=fetch_all($pdo,'SELECT * FROM '.table($config,'tenants').' ORDER BY id');
     foreach($tenants as $tenant){
         $tenantId=(int)$tenant['id'];
-        $campus=fetch_one($pdo,'SELECT id FROM '.table($config,'campuses').' WHERE tenant_id=? ORDER BY id LIMIT 1',[$tenantId]);
-        if(!$campus){
-            $names=array_values(array_filter(array_map('trim',explode(',',(string)($tenant['campuses']??'')))));
-            $name=$names[0]??'Sede centrale';
-            execute_sql($pdo,'INSERT INTO '.table($config,'campuses').' (tenant_id,code,name,status,created_at,updated_at) VALUES (?,?,?,?,?,?)',[$tenantId,'SEDE',$name,'active',now(),now()]);
-            $campusId=(int)$pdo->lastInsertId();
-        } else $campusId=(int)$campus['id'];
+        $levelCodes=tenant_level_codes($pdo,$config,$tenantId);
+        if(!$levelCodes){
+            $levelCodes=level_codes_from_text((string)($tenant['levels']??''));
+            foreach(fetch_all($pdo,'SELECT DISTINCT level_code FROM '.table($config,'school_profiles').' WHERE tenant_id=?',[$tenantId]) as $row)$levelCodes[]=$row['level_code'];
+            foreach(fetch_all($pdo,'SELECT DISTINCT level_code FROM '.table($config,'classes').' WHERE tenant_id=? AND level_code IS NOT NULL',[$tenantId]) as $row)$levelCodes[]=$row['level_code'];
+            if($levelCodes)sync_tenant_levels($pdo,$config,$tenantId,$levelCodes,'migration');
+        }
+        $primaryCampus=sync_legacy_campuses($pdo,$config,$tenant);
+        if(!$primaryCampus){
+            execute_sql($pdo,'INSERT INTO '.table($config,'campuses').' (tenant_id,code,name,is_primary,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)',[$tenantId,'SEDE','Sede centrale',1,'active',now(),now()]);
+            $primaryCampus=primary_campus($pdo,$config,$tenantId);
+        }
+        $campusId=(int)$primaryCampus['id'];
         [$label,$starts,$ends]=current_academic_year_dates();
         $year=fetch_one($pdo,'SELECT id FROM '.table($config,'academic_years').' WHERE tenant_id=? AND label=?',[$tenantId,$label]);
         if(!$year){
@@ -244,14 +360,14 @@ function backfill_registry(PDO $pdo,array $config): void {
     }
 }
 function migrate_schema(PDO $pdo, array $config): void {
-    if(setting($pdo,$config,'schema_version')==='2'){
+    if((int)(setting($pdo,$config,'schema_version')??'0')>=3){
         ensure_superadmin($pdo,$config);
         return;
     }
     $columns=[
         ['identities','is_demo','TINYINT(1) NOT NULL DEFAULT 0'],['identities','status',"VARCHAR(30) NOT NULL DEFAULT 'active'"],['identities','updated_at','DATETIME NULL'],
         ['tenants','status',"VARCHAR(30) NOT NULL DEFAULT 'active'"],['tenants','is_demo','TINYINT(1) NOT NULL DEFAULT 0'],['tenants','levels','VARCHAR(500) NULL'],['tenants','campuses','VARCHAR(500) NULL'],['tenants','updated_at','DATETIME NULL'],
-        ['campuses','reference_code','VARCHAR(80) NULL'],['campuses','municipality_code','VARCHAR(20) NULL'],['campuses','province','VARCHAR(160) NULL'],['campuses','region','VARCHAR(160) NULL'],['memberships','campus_id','BIGINT UNSIGNED NOT NULL DEFAULT 0'],['memberships','status',"VARCHAR(30) NOT NULL DEFAULT 'active'"],['memberships','valid_from','DATE NULL'],['memberships','valid_to','DATE NULL'],['memberships','created_at','DATETIME NULL'],['memberships','updated_at','DATETIME NULL'],
+        ['campuses','reference_code','VARCHAR(80) NULL'],['campuses','municipality_code','VARCHAR(20) NULL'],['campuses','province','VARCHAR(160) NULL'],['campuses','region','VARCHAR(160) NULL'],['campuses','is_primary','TINYINT(1) NOT NULL DEFAULT 0'],['campuses','primary_tenant_id','BIGINT UNSIGNED GENERATED ALWAYS AS (IF(is_primary=1,tenant_id,NULL)) STORED'],['memberships','campus_id','BIGINT UNSIGNED NOT NULL DEFAULT 0'],['memberships','status',"VARCHAR(30) NOT NULL DEFAULT 'active'"],['memberships','valid_from','DATE NULL'],['memberships','valid_to','DATE NULL'],['memberships','created_at','DATETIME NULL'],['memberships','updated_at','DATETIME NULL'],
         ['classes','campus_id','BIGINT UNSIGNED NOT NULL DEFAULT 0'],['classes','academic_year_id','BIGINT UNSIGNED NOT NULL DEFAULT 0'],['classes','code','VARCHAR(40) NULL'],['classes','section','VARCHAR(40) NULL'],['classes','group_type',"VARCHAR(30) NOT NULL DEFAULT 'class'"],['classes','status',"VARCHAR(30) NOT NULL DEFAULT 'active'"],['classes','capacity','INT NULL'],['classes','coordinator_person_id','BIGINT UNSIGNED NULL'],['classes','level_code','VARCHAR(40) NULL'],['classes','grade_year','INT NULL'],['classes','study_track_code','VARCHAR(60) NULL'],['classes','study_track_name','VARCHAR(190) NULL'],['classes','search_name','VARCHAR(190) NULL'],['classes','created_at','DATETIME NULL'],['classes','updated_at','DATETIME NULL'],
         ['subjects','code','VARCHAR(40) NULL'],['subjects','level_code','VARCHAR(40) NULL'],['subjects','competition_class','VARCHAR(30) NULL'],['subjects','reference_code','VARCHAR(80) NULL'],['subjects','status',"VARCHAR(30) NOT NULL DEFAULT 'active'"],['subjects','created_at','DATETIME NULL'],['subjects','updated_at','DATETIME NULL'],
         ['students','person_id','BIGINT UNSIGNED NULL'],['students','code','VARCHAR(60) NULL'],['students','status',"VARCHAR(30) NOT NULL DEFAULT 'active'"],['students','search_name','VARCHAR(220) NULL'],['students','created_at','DATETIME NULL'],['students','updated_at','DATETIME NULL'],
@@ -272,9 +388,11 @@ function migrate_schema(PDO $pdo, array $config): void {
         ['memberships','idx_membership_campus','KEY idx_membership_campus (tenant_id,campus_id,status)'],
         ['guardians','idx_guardian_student','KEY idx_guardian_student (tenant_id,student_id,status)'],
         ['assignments','idx_assignment_class','KEY idx_assignment_class (tenant_id,class_id,status)'],
+        ['campuses','uq_campus_primary','UNIQUE KEY uq_campus_primary (primary_tenant_id)'],
+        ['campuses','idx_campus_tenant','KEY idx_campus_tenant (tenant_id,status,is_primary)'],
     ];
     foreach($indexes as [$tableName,$index,$definition]){
-        if(!index_exists($pdo,$config,$tableName,$index)){
+        if($index!=='uq_campus_primary' && !index_exists($pdo,$config,$tableName,$index)){
             try{$pdo->exec('ALTER TABLE '.table($config,$tableName).' ADD '.$definition);}catch(Throwable $e){error_log('Jisshi index migration skipped: '.$tableName.'.'.$index);}
         }
     }
@@ -284,12 +402,14 @@ function migrate_schema(PDO $pdo, array $config): void {
         $pdo->exec('UPDATE '.table($config,'identities')." SET is_demo=1 WHERE email LIKE '%@jisshi.local'");
     }
     backfill_registry($pdo,$config);
+    if(!index_exists($pdo,$config,'campuses','uq_campus_primary')){try{$pdo->exec('ALTER TABLE '.table($config,'campuses').' ADD UNIQUE KEY uq_campus_primary (primary_tenant_id)');}catch(Throwable $e){error_log('Jisshi index migration skipped: campuses.uq_campus_primary');}}
     // Foreign key composte sulle nuove relazioni, aggiunte solo se i dati sono coerenti.
     $foreignKeys=[
         ['enrollments','fk_enrollment_student','FOREIGN KEY fk_enrollment_student (tenant_id,student_id) REFERENCES '.table($config,'students').' (tenant_id,id)'],
         ['enrollments','fk_enrollment_class','FOREIGN KEY fk_enrollment_class (tenant_id,class_id) REFERENCES '.table($config,'classes').' (tenant_id,id)'],
         ['people','fk_person_tenant','FOREIGN KEY fk_person_tenant (tenant_id) REFERENCES '.table($config,'tenants').' (id)'],
         ['campuses','fk_campus_tenant','FOREIGN KEY fk_campus_tenant (tenant_id) REFERENCES '.table($config,'tenants').' (id)'],
+        ['tenant_levels','fk_tenant_level_tenant','FOREIGN KEY fk_tenant_level_tenant (tenant_id) REFERENCES '.table($config,'tenants').' (id)'],
         ['academic_years','fk_year_tenant','FOREIGN KEY fk_year_tenant (tenant_id) REFERENCES '.table($config,'tenants').' (id)'],
     ];
     foreach($foreignKeys as [$tableName,$constraint,$definition]){
@@ -300,7 +420,7 @@ function migrate_schema(PDO $pdo, array $config): void {
             try{$pdo->exec('ALTER TABLE '.table($config,$tableName).' ADD CONSTRAINT '.$definition);}catch(Throwable){error_log('Jisshi foreign key migration skipped: '.$constraint);}
         }
     }
-    setting($pdo,$config,'schema_version','2');
+    setting($pdo,$config,'schema_version','3');
     ensure_superadmin($pdo,$config);
 }
 
@@ -391,8 +511,8 @@ function seed_demo(PDO $pdo, array $config): bool {
             $stmt->execute([$name, $code, $type, 'active', 1, $type === 'statale' ? 'Primaria, Secondaria I grado' : 'Infanzia, Primaria', 'Sede centrale', now(), now()]);
             return (int)$pdo->lastInsertId();
         };
-        $aurora = $mkTenant('Istituto Comprensivo Aurora', 'RMIC000001', 'statale');
-        $lumen = $mkTenant('Scuola Paritaria Lumen', 'RM1A000002', 'paritaria');
+        $aurora = $mkTenant('Istituto Comprensivo Aurora', 'RMIC000001', 'statale'); sync_tenant_levels($pdo,$config,$aurora,['primaria','secondaria_1'],'demo');
+        $lumen = $mkTenant('Scuola Paritaria Lumen', 'RM1A000002', 'paritaria'); sync_tenant_levels($pdo,$config,$lumen,['infanzia','primaria'],'demo');
 
         $admin = create_identity($pdo, $config, 'admin@jisshi.local', $password, 'Amministratore Jisshi');
         $secretary = create_identity($pdo, $config, 'segreteria@jisshi.local', $password, 'Sara Segreteria');
@@ -493,7 +613,7 @@ function remove_demo(PDO $pdo, array $config): int {
         // Solo dati marcati demo: le scuole reali non vengono toccate.
         $stmt=$pdo->prepare('DELETE r FROM '.table($config,'communication_reads').' r JOIN '.table($config,'communications').' c ON c.id=r.communication_id WHERE c.tenant_id IN ('.$placeholders.')');
         $stmt->execute($ids);
-        foreach (['attendance','grades','justifications','colloqui_bookings','colloqui_slots','communications','lessons','invitations','entity_history','school_profiles','enrollments','assignments','guardians','students','people','subjects','classes','academic_years','campuses','memberships'] as $name) {
+        foreach (['attendance','grades','justifications','colloqui_bookings','colloqui_slots','communications','lessons','invitations','entity_history','school_profiles','tenant_levels','enrollments','assignments','guardians','students','people','subjects','classes','academic_years','campuses','memberships'] as $name) {
             $stmt=$pdo->prepare('DELETE FROM '.table($config,$name).' WHERE tenant_id IN ('.$placeholders.')');
             $stmt->execute($ids);
         }
@@ -519,7 +639,7 @@ function icon(string $name): string {
     return '<svg class="jisshi-icon" aria-hidden="true" focusable="false"><use href="public/assets/vendor/bootstrap-icons/bootstrap-icons.svg?v='.JISSHI_VERSION.'#bi-'.$name.'"></use></svg>';
 }
 
-function layout(string $title, string $body, ?array $user = null, ?array $memberships = null, ?array $context = null, bool $platform = false, bool $superadmin = false): void {
+function layout(string $title, string $body, ?array $user = null, ?array $memberships = null, ?array $context = null, bool $platform = false, bool $superadmin = false, array $platformTenants = []): void {
     $shell = '';
     $bodyClass = $user ? 'app-page' : 'public-page';
     if ($user) {
@@ -527,9 +647,9 @@ function layout(string $title, string $body, ?array $user = null, ?array $member
         $links = $platform
             ? [
                 'platform' => ['Panoramica', 'house', '?page=platform'],
-                'platform-schools' => ['Scuole', 'building', '?page=platform#schools'],
-                'platform-demo' => ['Demo', 'people', '?page=platform#demo'],
-                'platform-system' => ['Sistema', 'gear', '?page=platform#system'],
+                'platform-schools' => ['Scuole', 'building', '?page=platform&view=schools'],
+                'platform-demo' => ['Demo', 'people', '?page=platform&view=demo'],
+                'platform-system' => ['Sistema', 'gear', '?page=platform&view=system'],
             ]
             : [
                 'dashboard' => ['Oggi', 'house', '?page=dashboard'],
@@ -557,14 +677,29 @@ function layout(string $title, string $body, ?array $user = null, ?array $member
             $navLinks .= '<a'.($active ? ' class="active" aria-current="page"' : '').' href="'.h($href).'">'.icon($icon).'<span>'.h($label).'</span></a>';
         }
         $options = '';
-        if ($superadmin) $options .= '<option value="0"'.($platform ? ' selected' : '').'>Piattaforma · Superadmin</option>';
+        $membershipTenantIds = [];
+        if ($superadmin) {
+            $options .= '<optgroup label="Piattaforma"><option value="platform"'.($platform && empty($_SESSION['platform_tenant_id']) ? ' selected' : '').'>Piattaforma · Superadmin</option></optgroup>';
+            $real=''; $demo='';
+            foreach ($platformTenants as $t) {
+                $disabled = ($t['status'] ?? 'active') !== 'active';
+                $selected = $platform && (int)($_SESSION['platform_tenant_id'] ?? 0) === (int)$t['id'] ? ' selected' : '';
+                $label = $t['name'].' · '.((int)($t['is_demo'] ?? 0) ? 'Demo' : 'Scuola').' · '.tenant_status_label((string)$t['status']);
+                $opt = '<option value="tenant:'.(int)$t['id'].'"'.$selected.($disabled ? ' disabled' : '').'>'.h($label).'</option>';
+                if ((int)($t['is_demo'] ?? 0)) $demo .= $opt; else $real .= $opt;
+            }
+            if ($real !== '') $options .= '<optgroup label="Scuole">'.$real.'</optgroup>';
+            if ($demo !== '') $options .= '<optgroup label="Demo">'.$demo.'</optgroup>';
+        }
+        $membershipOptions='';
         foreach ($memberships ?? [] as $m) {
             if (($m['tenant_status'] ?? 'active') !== 'active' || (($m['status'] ?? 'active') !== 'active')) continue;
             $selected = !$platform && $context && (int)$context['id'] === (int)$m['id'] ? ' selected' : '';
-            $options .= '<option value="'.(int)$m['id'].'"'.$selected.'>'.h($m['tenant_name'].' · '.role_label($m['role'])).'</option>';
+            $membershipOptions .= '<option value="membership:'.(int)$m['id'].'"'.$selected.'>'.h($m['tenant_name'].' · '.role_label($m['role']).(((int)($m['tenant_is_demo'] ?? 0)) ? ' · Demo' : '')).'</option>';
         }
-        $contextName = $platform ? 'Piattaforma Jisshi' : ($context['tenant_name'] ?? 'Scuola');
-        $contextRole = $platform ? 'Gestione scuole e sistema' : role_label($context['role'] ?? '');
+        if ($membershipOptions !== '') $options .= $superadmin ? '<optgroup label="I miei ruoli nelle scuole">'.$membershipOptions.'</optgroup>' : $membershipOptions;
+        $platformTenant=null; foreach($platformTenants as $t) if((int)$t['id']===(int)($_SESSION['platform_tenant_id']??0)) $platformTenant=$t; $contextName = $platform ? ($platformTenant['name'] ?? 'Piattaforma Jisshi') : ($context['tenant_name'] ?? 'Scuola');
+        $contextRole = $platform ? ($platformTenant ? 'Superadmin · gestione piattaforma' : 'Gestione scuole e sistema') : role_label($context['role'] ?? '');
         $contextInitial = mb_strtoupper(mb_substr(trim((string)$contextName), 0, 1) ?: 'J');
         $sectionLabel = $platform ? 'Piattaforma' : 'Scuola';
         $logout = '<form method="post">'.csrf_field().'<input type="hidden" name="action" value="logout"><button class="btn ghost" type="submit">'.icon('box-arrow-right').'<span>Esci</span></button></form>';
@@ -576,7 +711,7 @@ function layout(string $title, string $body, ?array $user = null, ?array $member
             . '<div class="app-main"><header class="topbar-app">'
             . '<div class="mobile-brand"><a class="brand" href="'.($platform ? '?page=platform' : '?page=dashboard').'"><span class="mark" aria-hidden="true">J</span><span>Jisshi</span></a></div>'
             . '<div class="context-summary"><span class="context-avatar" aria-hidden="true">'.h($contextInitial).'</span><div><strong>'.h($contextName).'</strong><span>'.h($contextRole).'</span></div></div>'
-            . '<form method="post" class="context-form">'.csrf_field().'<input type="hidden" name="action" value="switch_context"><label class="sr-only" for="context-select">Scuola e ruolo</label><select id="context-select" name="membership_id" data-autosubmit aria-label="Scuola e ruolo">'.$options.'</select></form>'
+            . '<form method="post" class="context-form">'.csrf_field().'<input type="hidden" name="action" value="switch_context"><label class="sr-only" for="context-select">Scuola e ruolo</label><select id="context-select" name="context" data-autosubmit aria-label="Scuola e ruolo">'.$options.'</select></form>'
             . '<div class="mobile-logout">'.$logout.'</div></header>'
             . '<main class="content" id="contenuto" tabindex="-1">'.$body.'</main></div>'
             . '<nav class="mobile-nav" aria-label="Navigazione mobile">'.$navLinks.'</nav></div>';
@@ -746,6 +881,21 @@ function current_context(array $memberships): ?array {
     $_SESSION['membership_id'] = (int)$active[0]['id'];
     return $active[0];
 }
+function platform_tenants(PDO $pdo, array $config): array { return fetch_all($pdo,'SELECT id,name,code,type,status,is_demo FROM '.table($config,'tenants').' ORDER BY is_demo ASC,name ASC'); }
+function switch_context_value(PDO $pdo, array $config, array $user, bool $superadmin): bool {
+    $value=(string)($_POST['context'] ?? $_POST['membership_id'] ?? '');
+    if ($value==='platform' || $value==='0') { if(!$superadmin) return false; $_SESSION['context_mode']='platform'; unset($_SESSION['membership_id'],$_SESSION['platform_tenant_id']); return true; }
+    if (str_starts_with($value,'tenant:')) {
+        if(!$superadmin) return false; $tenantId=(int)substr($value,7);
+        $tenant=fetch_one($pdo,'SELECT id,status FROM '.table($config,'tenants').' WHERE id=?',[$tenantId]);
+        if(!$tenant || $tenant['status']!=='active') return false;
+        $_SESSION['context_mode']='platform'; $_SESSION['platform_tenant_id']=$tenantId; unset($_SESSION['membership_id']);
+        audit($pdo,$config,$tenantId,(int)$user['id'],'superadmin_context_selected','platform_tenant'); return true;
+    }
+    $id=str_starts_with($value,'membership:') ? (int)substr($value,11) : (int)$value;
+    foreach(memberships($pdo,$config,(int)$user['id']) as $m) if((int)$m['id']===$id && ($m['tenant_status']??'active')==='active' && ($m['status']??'active')==='active'){$_SESSION['membership_id']=$id;$_SESSION['context_mode']='tenant';unset($_SESSION['platform_tenant_id']);return true;}
+    return false;
+}
 function tenant_status_label(string $status): string {
     return ['active'=>'Attiva','suspended'=>'Sospesa','archived'=>'Archiviata'][$status] ?? $status;
 }
@@ -772,7 +922,41 @@ function login_page(string $error = '', bool $demoEnabled = false): void {
     layout('Accedi', $body);
 }
 
+function app_update_status(PDO $pdo,array $config): array { $d=json_decode((string)(setting($pdo,$config,'app_update_status')??''),true); return is_array($d)?$d:[]; }
+function app_update_check(PDO $pdo,array $config,?int $actorId=null): array {
+    $status=['checked_at'=>now(),'current_version'=>JISSHI_VERSION,'available'=>false,'error'=>null];
+    try{
+        $url='https://api.github.com/repos/SimoRNX/jisshi/releases/latest';
+        $body=reference_http_get($url,1048576,8,['api.github.com']);
+        $release=json_decode($body,true); if(!is_array($release)||empty($release['tag_name']))throw new RuntimeException('Risposta release non valida.');
+        $version=ltrim((string)$release['tag_name'],'vV');
+        $status+=['available_version'=>$version,'available'=>version_compare($version,JISSHI_VERSION,'>'),'name'=>(string)($release['name']??('Jisshi v'.$version)),'published_at'=>(string)($release['published_at']??''),'notes'=>mb_substr((string)($release['body']??''),0,12000),'url'=>(string)($release['html_url']??'')];
+    }catch(Throwable $e){$status['error']=$e->getMessage();}
+    $old=app_update_status($pdo,$config); if(!empty($old['snoozed_until']))$status['snoozed_until']=$old['snoozed_until'];
+    setting($pdo,$config,'app_update_status',json_encode($status,JSON_UNESCAPED_UNICODE));
+    audit($pdo,$config,null,$actorId,'app_update_checked',!empty($status['available'])?'available':'current');
+    return $status;
+}
+function app_update_schedule(PDO $pdo,array $config): void {
+    $st=app_update_status($pdo,$config); $last=strtotime((string)($st['checked_at']??''))?:0;
+    if($last>time()-86400)return;
+    $exists=fetch_one($pdo,'SELECT id FROM '.table($config,'jobs').' WHERE type=? AND status IN ("pending","failed")',['app_update_check']);
+    if(!$exists)execute_sql($pdo,'INSERT INTO '.table($config,'jobs').' (type,payload,run_at,status,created_at) VALUES (?,?,?,?,?)',['app_update_check',null,now(),'pending',now()]);
+}
+function app_update_banner(PDO $pdo,array $config): string {
+    $st=app_update_status($pdo,$config);
+    if(empty($st['available'])||(!empty($st['snoozed_until'])&&strtotime((string)$st['snoozed_until'])>time()))return '';
+    $date=!empty($st['published_at'])?date('d/m/Y',strtotime((string)$st['published_at'])):'—';
+    return '<section class="update-banner" aria-label="Aggiornamento disponibile"><div class="eyebrow">Aggiornamento disponibile</div><h2>'.h($st['name']??'Nuova versione Jisshi').'</h2>'
+      .'<p><strong>Versione attuale:</strong> '.h(JISSHI_VERSION).' · <strong>Disponibile:</strong> '.h($st['available_version']??'').' · <strong>Data:</strong> '.h($date).' · <strong>Ultimo controllo:</strong> '.h($st['checked_at']??'—').'</p>'
+      .'<p>Prima dell’aggiornamento viene creato un backup dei file; configurazione, storage e database sono preservati. È disponibile rollback. Scarica anche il backup completo dalla sezione Sistema.</p>'
+      .(!empty($st['notes'])?'<details><summary>Note di rilascio</summary><div class="update-notes">'.h($st['notes']).'</div></details>':'')
+      .'<div class="action-row"><form method="post" action="index.php">'.csrf_field().'<input type="hidden" name="action" value="bootstrap_update"><button class="btn primary" type="submit">Aggiorna ora</button></form>'
+      .'<form method="post">'.csrf_field().'<input type="hidden" name="action" value="snooze_app_update"><button class="btn secondary" type="submit">Ricorda più tardi</button></form></div></section>';
+}
+
 function process_jobs(PDO $pdo, array $config, int $limit = 20, int $budgetSeconds = 20): array {
+    try{reference_schedule_check($pdo,$config);app_update_schedule($pdo,$config);}catch(Throwable){}
     $started = microtime(true);
     $processed = 0;
     $stmt = $pdo->prepare('SELECT * FROM ' . table($config, 'jobs') . ' WHERE status IN ("pending","failed") AND run_at<=? AND (locked_until IS NULL OR locked_until<?) ORDER BY run_at,id LIMIT ' . max(1, $limit));
@@ -783,7 +967,7 @@ function process_jobs(PDO $pdo, array $config, int $limit = 20, int $budgetSecon
         $lock->execute([date('Y-m-d H:i:s', time() + 120), $job['id'], now()]);
         if ($lock->rowCount() === 0) continue;
         try {
-            // Nella versione 0.2.0 i job registrano manutenzione e notifiche interne.
+            if(($job['type']??'')==='reference_check')reference_check_updates($pdo,$config,null,false); if(($job['type']??'')==='app_update_check')app_update_check($pdo,$config,null);
             $done = $pdo->prepare('UPDATE ' . table($config, 'jobs') . ' SET status="done", locked_until=NULL, last_error=NULL WHERE id=?');
             $done->execute([$job['id']]);
             $processed++;
@@ -797,6 +981,7 @@ function process_jobs(PDO $pdo, array $config, int $limit = 20, int $budgetSecon
 }
 
 function opportunistic_maintenance(PDO $pdo, array $config): void {
+    try{reference_schedule_check($pdo,$config);app_update_schedule($pdo,$config);}catch(Throwable){}
     $last = setting($pdo, $config, 'last_maintenance');
     if (!$last || strtotime($last) < time() - 300) {
         try { process_jobs($pdo, $config, 10, 2); } catch (Throwable) {}
@@ -890,7 +1075,7 @@ function registry_counts(PDO $pdo,array $config,int $tenantId): array {
         'expired_invites'=>$one('SELECT COUNT(*) c FROM '.table($config,'invitations').' WHERE tenant_id=? AND status=\'pending\' AND expires_at<NOW()'),
         'possible_duplicates'=>$one('SELECT COUNT(*) c FROM (SELECT search_name,birth_date FROM '.table($config,'people').' WHERE tenant_id=? AND status=\'active\' GROUP BY search_name,birth_date HAVING COUNT(*)>1) d'),
         'empty_classes'=>$one('SELECT COUNT(*) c FROM '.table($config,'classes').' c WHERE c.tenant_id=? AND c.status=\'active\' AND NOT EXISTS(SELECT 1 FROM '.table($config,'students').' s WHERE s.tenant_id=c.tenant_id AND s.class_id=c.id AND s.status=\'active\')'),
-        'classes_without_teachers'=>$one('SELECT COUNT(*) c FROM '.table($config,'classes').' c WHERE c.tenant_id=? AND c.status=\'active\' AND NOT EXISTS(SELECT 1 FROM '.table($config,'assignments').' a WHERE a.tenant_id=c.tenant_id AND a.class_id=c.id AND a.status=\'active\')'),
+        'missing_levels'=>(tenant_level_codes($pdo,$config,$tenantId)?0:1),'missing_primary_campus'=>(primary_campus($pdo,$config,$tenantId)?0:1),'classes_without_teachers'=>$one('SELECT COUNT(*) c FROM '.table($config,'classes').' c WHERE c.tenant_id=? AND c.status=\'active\' AND NOT EXISTS(SELECT 1 FROM '.table($config,'assignments').' a WHERE a.tenant_id=c.tenant_id AND a.class_id=c.id AND a.status=\'active\')'),
     ];
 }
 function can_manage_campus(array $context,int $campusId): bool {
@@ -983,6 +1168,181 @@ function handle_activation(PDO $pdo,array $config): void {
     }
 }
 
+function reference_catalog_definitions(): array {
+    return [
+        'SCUANAGRAFESTAT'=>['code'=>'SCUANAGRAFESTAT','name'=>'Informazioni anagrafiche scuole statali','purpose'=>'Codici meccanografici, istituti, plessi, percorsi, indirizzi e comuni per precompilazione e configurazione guidata','entry_type'=>'school','school_type'=>'statale','catalog_url'=>'https://dati.istruzione.it/opendata/opendata/catalog/SCUANAGRAFESTAT','license'=>'IODL 2.0','format'=>'CSV'],
+        'SCUANAGRAFEPAR'=>['code'=>'SCUANAGRAFEPAR','name'=>'Informazioni anagrafiche scuole paritarie','purpose'=>'Codici meccanografici, plessi, percorsi, indirizzi e comuni delle scuole paritarie','entry_type'=>'school','school_type'=>'paritaria','catalog_url'=>'https://dati.istruzione.it/opendata/opendata/catalog/SCUANAGRAFEPAR','license'=>'IODL 2.0','format'=>'CSV'],
+        'SCUANAAUTSTAT'=>['code'=>'SCUANAAUTSTAT','name'=>'Anagrafica scuole province autonome equiparate a statali','purpose'=>'Istituzioni e plessi di Aosta, Trento e Bolzano equiparati a scuole statali','entry_type'=>'school','school_type'=>'statale','catalog_url'=>'https://dati.istruzione.it/opendata/opendata/catalog/SCUANAAUTSTAT','license'=>'IODL 2.0','format'=>'CSV'],
+        'SCUANAAUTPAR'=>['code'=>'SCUANAAUTPAR','name'=>'Anagrafica scuole paritarie province autonome','purpose'=>'Scuole paritarie di Aosta, Trento e Bolzano','entry_type'=>'school','school_type'=>'paritaria','catalog_url'=>'https://dati.istruzione.it/opendata/opendata/catalog/SCUANAAUTPAR','license'=>'IODL 2.0','format'=>'CSV'],
+    ];
+}
+function reference_update_mode(PDO $pdo,array $config): string {
+    $mode=(string)(setting($pdo,$config,'reference_update_mode')??'notify');
+    return in_array($mode,['off','notify','auto'],true)?$mode:'notify';
+}
+function reference_update_status(PDO $pdo,array $config): array {
+    $decoded=json_decode((string)(setting($pdo,$config,'reference_update_status')??'{}'),true);
+    return is_array($decoded)?$decoded:[];
+}
+function save_reference_update_status(PDO $pdo,array $config,array $status): void {
+    setting($pdo,$config,'reference_update_status',json_encode($status,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES));
+}
+function reference_installed_source(PDO $pdo,array $config,string $code): ?array {
+    return fetch_one($pdo,'SELECT s.*,COUNT(e.id) entries FROM '.table($config,'reference_sources').' s LEFT JOIN '.table($config,'reference_entries').' e ON e.source_id=s.id WHERE s.code=? AND s.status=\'active\' GROUP BY s.id ORDER BY s.created_at DESC LIMIT 1',[$code]);
+}
+function reference_http_get(string $url,int $maxBytes,int $timeoutSeconds,array $allowedHosts=['dati.istruzione.it']): string {
+    for($redirect=0;$redirect<=3;$redirect++){
+        $parts=parse_url($url);
+        if(($parts['scheme']??'')!=='https' || !in_array(strtolower((string)($parts['host']??'')),$allowedHosts,true))throw new ValidationException('Origine di riferimento non consentita.');
+        $context=stream_context_create(['http'=>['method'=>'GET','timeout'=>$timeoutSeconds,'follow_location'=>0,'ignore_errors'=>true,'header'=>"Accept: text/csv, application/json, application/xml, text/html;q=0.8\r\nUser-Agent: Jisshi reference updater\r\n"],'ssl'=>['verify_peer'=>true,'verify_peer_name'=>true]]);
+        $stream=@fopen($url,'rb',false,$context);
+        if(!$stream)throw new ValidationException('Download riferimento non riuscito.');
+        $meta=stream_get_meta_data($stream);$headers=$meta['wrapper_data']??[];$status=0;$location=null;$contentLength=null;
+        foreach((array)$headers as $header){
+            if(preg_match('#^HTTP/\S+\s+(\d+)#',(string)$header,$m))$status=(int)$m[1];
+            if(stripos((string)$header,'Location:')===0)$location=trim(substr((string)$header,9));
+            if(stripos((string)$header,'Content-Length:')===0)$contentLength=(int)trim(substr((string)$header,15));
+        }
+        if($status>=300 && $status<400 && $location){fclose($stream);$url=str_starts_with($location,'https://')?$location:'https://'.($parts['host']??'dati.istruzione.it').'/'.ltrim($location,'/');continue;}
+        if($status!==200){fclose($stream);throw new ValidationException('Download riferimento non riuscito (HTTP '.$status.').');}
+        if($contentLength!==null && $contentLength>$maxBytes){fclose($stream);throw new ValidationException('File di riferimento troppo grande.');}
+        $data='';while(!feof($stream)){$chunk=fread($stream,8192);if($chunk===false)break;$data.=$chunk;if(strlen($data)>$maxBytes){fclose($stream);throw new ValidationException('File di riferimento troppo grande.');}}
+        fclose($stream);return $data;
+    }
+    throw new ValidationException('Troppi reindirizzamenti dal catalogo ufficiale.');
+}
+function reference_discover_latest(array $definition): array {
+    $html=reference_http_get($definition['catalog_url'],2*1024*1024,8);
+    if(!str_contains($html,'IODL'))throw new ValidationException('Licenza non verificata nel catalogo ufficiale.');
+    $pattern='/'.preg_quote($definition['code'],'/').'(\d{6})(\d{8})\.csv/i';
+    if(!preg_match_all($pattern,$html,$matches,PREG_SET_ORDER))throw new ValidationException('Distribuzione CSV non trovata nel catalogo ufficiale.');
+    usort($matches,fn($a,$b)=>strcmp($b[1].$b[2],$a[1].$a[2]));
+    $latest=$matches[0];$schoolYear=$latest[1];$dataDate=substr($latest[2],0,4).'-'.substr($latest[2],4,2).'-'.substr($latest[2],6,2);
+    $version=substr($schoolYear,0,4).'/'.substr($schoolYear,4,2);
+    return ['version'=>$version,'data_date'=>$dataDate,'download_url'=>'https://dati.istruzione.it/opendata/opendata/catalog/'.$definition['code'].$schoolYear.$latest[2].'.csv','format'=>'CSV','license'=>'IODL 2.0'];
+}
+function reference_parse_snapshot(string $raw,array $definition): array {
+    if(strlen($raw)>25*1024*1024)throw new ValidationException('Snapshot troppo grande: massimo 25 MB.');
+    $rows=[];$trimmed=ltrim($raw);
+    if(str_starts_with($trimmed,'{')||str_starts_with($trimmed,'[')){
+        $decoded=json_decode($raw,true);if(!is_array($decoded))throw new ValidationException('JSON di riferimento non valido.');
+        $rows=array_is_list($decoded)?$decoded:($decoded['data']??$decoded['items']??$decoded['records']??[]);
+    }elseif(str_starts_with($trimmed,'<')){
+        $previous=libxml_use_internal_errors(true);$xml=simplexml_load_string($raw,'SimpleXMLElement',LIBXML_NONET|LIBXML_NOCDATA);libxml_use_internal_errors($previous);
+        if($xml===false)throw new ValidationException('XML di riferimento non valido.');
+        foreach($xml->children() as $child){$row=[];foreach($child->children() as $field)$row[strtolower($field->getName())]=(string)$field;if($row)$rows[]=$row;if(count($rows)>100000)throw new ValidationException('Snapshot troppo grande.');}
+    }else{
+        $lines=preg_split('/\r\n|\r|\n/',$raw)?:[];$headers=null;
+        foreach($lines as $line){
+            if(trim($line)==='')continue;
+            $delimiter=substr_count($line,';')>=substr_count($line,',')?';':',';
+            $cells=str_getcsv($line,$delimiter);
+            if($headers===null){$headers=array_map(fn($v)=>strtolower(trim((string)$v)),$cells);continue;}
+            $row=[];foreach($headers as $i=>$header)$row[$header]=$cells[$i]??'';$rows[]=$row;
+            if(count($rows)>100000)throw new ValidationException('Snapshot troppo grande.');
+        }
+        $required=['codicescuola','denominazionescuola'];
+        foreach($required as $field)if(!in_array($field,$headers??[],true))throw new ValidationException('Schema snapshot non valido: campo '.$field.' assente.');
+    }
+    $entries=[];$seen=[];
+    foreach($rows as $row){
+        if(!is_array($row))continue;$n=[];foreach($row as $k=>$v)$n[strtolower((string)$k)]=is_scalar($v)?trim((string)$v):'';
+        $code=strtoupper($n['codicescuola']??$n['codice_scuola']??$n['code']??$n['codice']??'');
+        $name=$n['denominazionescuola']??$n['denominazione_scuola']??$n['name']??$n['denominazione']??'';
+        if($code===''||$name===''||isset($seen[$code]))continue;$seen[$code]=true;
+        $levelText=normalize_search(($n['descrizionetipologiagradoistruzionescuola']??'').' '.($n['tipologia']??'').' '.$name);
+        $level=str_contains($levelText,'infanzia')?'infanzia':(str_contains($levelText,'primaria')?'primaria':(str_contains($levelText,'primo grado')?'secondaria_1':(str_contains($levelText,'secondo grado')||str_contains($levelText,'liceo')||str_contains($levelText,'tecnico')||str_contains($levelText,'professionale')?'secondaria_2':(str_contains($levelText,'cpia')?'cpia':null))));
+        $entries[]=['code'=>substr($code,0,80),'name'=>substr($name,0,255),'parent_code'=>strtoupper($n['codiceistitutoriferimento']??$n['codiceistituto']??$n['parent_code']??'')?:null,'level_code'=>$level,'school_type'=>$definition['school_type']??null,'municipality'=>$n['descrizionecomune']??$n['comune']??$n['municipality']??null,'province'=>$n['provincia']??$n['province']??null,'region'=>$n['regione']??$n['region']??null,'metadata'=>$n];
+    }
+    if(count($entries)<1)throw new ValidationException('Nessuna voce valida nello snapshot.');
+    return $entries;
+}
+function reference_diff(PDO $pdo,array $config,array $definition,array $entries): array {
+    $installed=reference_installed_source($pdo,$config,$definition['code']);
+    $current=[];
+    if($installed)foreach(fetch_all($pdo,'SELECT code,name,parent_code,level_code,municipality,province,region FROM '.table($config,'reference_entries').' WHERE source_id=?',[(int)$installed['id']]) as $row)$current[$row['code']]=hash('sha256',json_encode($row));
+    $new=0;$changed=0;$seen=[];
+    foreach($entries as $entry){$seen[$entry['code']]=true;$hash=hash('sha256',json_encode(['code'=>$entry['code'],'name'=>$entry['name'],'parent_code'=>$entry['parent_code'],'level_code'=>$entry['level_code'],'municipality'=>$entry['municipality'],'province'=>$entry['province'],'region'=>$entry['region']]));
+        if(!isset($current[$entry['code']]))$new++;elseif($current[$entry['code']]!==$hash)$changed++;}
+    $removed=count(array_diff_key($current,$seen));
+    return ['installed_version'=>$installed['version']??null,'entries'=>count($entries),'new'=>$new,'changed'=>$changed,'removed'=>$removed];
+}
+function reference_staging_dir(): string {
+    $dir=JISSHI_ROOT.'/jisshi-storage/reference-staging';
+    if(!is_dir($dir))mkdir($dir,0770,true);
+    if(!is_file($dir.'/.htaccess'))file_put_contents($dir.'/.htaccess',"Require all denied\nDeny from all\n");
+    return $dir;
+}
+function reference_stage_update(PDO $pdo,array $config,string $code,?int $actorId=null): array {
+    $definitions=reference_catalog_definitions();if(!isset($definitions[$code]))throw new ValidationException('Dataset di riferimento non riconosciuto.');
+    $definition=$definitions[$code];$latest=reference_discover_latest($definition);
+    $raw=reference_http_get($latest['download_url'],25*1024*1024,20);
+    $checksum=hash('sha256',$raw);$entries=reference_parse_snapshot($raw,$definition);$diff=reference_diff($pdo,$config,$definition,$entries);
+    $meta=array_merge($latest,['code'=>$code,'name'=>$definition['name'],'purpose'=>$definition['purpose'],'catalog_url'=>$definition['catalog_url'],'checksum'=>$checksum,'size'=>strlen($raw),'diff'=>$diff,'staged_at'=>now(),'verification'=>'Schema, licenza, origine HTTPS e checksum verificati']);
+    $dir=reference_staging_dir();file_put_contents($dir.'/'.$code.'.csv',$raw,LOCK_EX);file_put_contents($dir.'/'.$code.'.json',json_encode($meta,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),LOCK_EX);
+    $status=reference_update_status($pdo,$config);$status[$code]=array_merge($status[$code]??[],$meta,['state'=>'staged','last_checked_at'=>now()]);save_reference_update_status($pdo,$config,$status);
+    audit($pdo,$config,null,$actorId,'reference_update_staged',$code.':'.$latest['version'].':'.substr($checksum,0,16));
+    return $meta;
+}
+function reference_apply_staged(PDO $pdo,array $config,string $code,?int $actorId=null): array {
+    $definitions=reference_catalog_definitions();if(!isset($definitions[$code]))throw new ValidationException('Dataset di riferimento non riconosciuto.');
+    $definition=$definitions[$code];$dir=reference_staging_dir();$metaFile=$dir.'/'.$code.'.json';$dataFile=$dir.'/'.$code.'.csv';
+    if(!is_file($metaFile)||!is_file($dataFile))throw new ValidationException('Nessun aggiornamento preparato. Seleziona Aggiorna.');
+    $meta=json_decode((string)file_get_contents($metaFile),true);$raw=(string)file_get_contents($dataFile);
+    if(!is_array($meta)||!hash_equals((string)($meta['checksum']??''),hash('sha256',$raw)))throw new ValidationException('Checksum snapshot non valido.');
+    $entries=reference_parse_snapshot($raw,$definition);
+    $pdo->beginTransaction();
+    try{
+        execute_sql($pdo,'INSERT INTO '.table($config,'reference_sources').' (code,name,source_url,license,version,data_date,checksum,status,imported_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE name=VALUES(name),source_url=VALUES(source_url),license=VALUES(license),data_date=VALUES(data_date),checksum=VALUES(checksum),status=\'staging\',imported_by=VALUES(imported_by)',
+            [$code,$definition['name'],$meta['download_url'],$meta['license'],$meta['version'],$meta['data_date'],$meta['checksum'],'staging',$actorId,now()]);
+        $source=fetch_one($pdo,'SELECT id FROM '.table($config,'reference_sources').' WHERE code=? AND version=?',[$code,$meta['version']]);$sourceId=(int)$source['id'];
+        execute_sql($pdo,'DELETE FROM '.table($config,'reference_entries').' WHERE source_id=?',[$sourceId]);
+        foreach($entries as $entry)execute_sql($pdo,'INSERT INTO '.table($config,'reference_entries').' (source_id,entry_type,code,name,parent_code,level_code,school_type,municipality,province,region,metadata,search_name,status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            [$sourceId,$definition['entry_type'],$entry['code'],$entry['name'],$entry['parent_code'],$entry['level_code'],$entry['school_type'],$entry['municipality'],$entry['province'],$entry['region'],json_encode($entry['metadata'],JSON_UNESCAPED_UNICODE),normalize_search($entry['code'].' '.$entry['name'].' '.$entry['municipality'].' '.$entry['province'].' '.$entry['region']),'active']);
+        execute_sql($pdo,'UPDATE '.table($config,'reference_sources').' SET status=\'archived\' WHERE code=? AND status=\'active\' AND id<>?',[$code,$sourceId]);
+        execute_sql($pdo,'UPDATE '.table($config,'reference_sources').' SET status=\'active\' WHERE id=?',[$sourceId]);
+        audit($pdo,$config,null,$actorId,'reference_update_applied',$code.':'.$meta['version'].':'.count($entries));
+        $pdo->commit();
+    }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
+    @unlink($dataFile);@unlink($metaFile);
+    $status=reference_update_status($pdo,$config);$status[$code]=array_merge($status[$code]??[],$meta,['state'=>'current','installed_version'=>$meta['version'],'installed_at'=>now(),'last_checked_at'=>now()]);save_reference_update_status($pdo,$config,$status);
+    return $meta+['entries'=>count($entries)];
+}
+function reference_rollback(PDO $pdo,array $config,string $code,?int $actorId=null): array {
+    $previous=fetch_one($pdo,'SELECT * FROM '.table($config,'reference_sources').' WHERE code=? AND status=\'archived\' ORDER BY created_at DESC,id DESC LIMIT 1',[$code]);
+    if(!$previous)throw new ValidationException('Nessuna versione precedente disponibile per il rollback.');
+    $pdo->beginTransaction();
+    execute_sql($pdo,'UPDATE '.table($config,'reference_sources').' SET status=\'archived\' WHERE code=? AND status=\'active\'',[$code]);
+    execute_sql($pdo,'UPDATE '.table($config,'reference_sources').' SET status=\'active\' WHERE id=?',[(int)$previous['id']]);
+    audit($pdo,$config,null,$actorId,'reference_update_rollback',$code.':'.$previous['version']);$pdo->commit();
+    $status=reference_update_status($pdo,$config);$status[$code]=array_merge($status[$code]??[],['state'=>'rolled_back','installed_version'=>$previous['version'],'installed_at'=>now()]);save_reference_update_status($pdo,$config,$status);
+    return $previous;
+}
+function reference_check_updates(PDO $pdo,array $config,?int $actorId=null,bool $applyAuto=false): array {
+    $mode=reference_update_mode($pdo,$config);if($mode==='off')return ['checked'=>0,'available'=>0,'applied'=>0,'errors'=>[]];
+    $status=reference_update_status($pdo,$config);$available=0;$applied=0;$errors=[];
+    foreach(reference_catalog_definitions() as $code=>$definition){
+        try{
+            $latest=reference_discover_latest($definition);$installed=reference_installed_source($pdo,$config,$code);
+            $isAvailable=!$installed||version_compare((string)$latest['version'],(string)$installed['version'],'>')||($latest['data_date']??'')>($installed['data_date']??'');
+            $status[$code]=array_merge($status[$code]??[],$latest,['name'=>$definition['name'],'purpose'=>$definition['purpose'],'catalog_url'=>$definition['catalog_url'],'installed_version'=>$installed['version']??null,'installed_data_date'=>$installed['data_date']??null,'state'=>$isAvailable?'available':'current','last_checked_at'=>now(),'verification'=>'Catalogo ufficiale e licenza IODL 2.0 verificati']);
+            if($isAvailable)$available++;
+            save_reference_update_status($pdo,$config,$status);
+            if($isAvailable && ($mode==='auto'||$applyAuto)){reference_stage_update($pdo,$config,$code,$actorId);reference_apply_staged($pdo,$config,$code,$actorId);$applied++;$status=reference_update_status($pdo,$config);}
+        }catch(Throwable $e){$errors[$code]=$e->getMessage();$status[$code]=array_merge($status[$code]??[],['state'=>'error','error'=>$e->getMessage(),'last_checked_at'=>now()]);save_reference_update_status($pdo,$config,$status);}
+    }
+    setting($pdo,$config,'reference_last_check',now());
+    audit($pdo,$config,null,$actorId,'reference_updates_checked',$available.'/'.$applied);
+    return ['checked'=>count(reference_catalog_definitions()),'available'=>$available,'applied'=>$applied,'errors'=>$errors];
+}
+function reference_schedule_check(PDO $pdo,array $config): void {
+    if(reference_update_mode($pdo,$config)==='off')return;
+    $last=setting($pdo,$config,'reference_last_check');
+    if($last && strtotime($last)>time()-7*86400)return;
+    $existing=fetch_one($pdo,'SELECT id FROM '.table($config,'jobs').' WHERE type=\'reference_check\' AND status IN (\'pending\',\'failed\') AND run_at<=? LIMIT 1',[now()]);
+    if(!$existing)execute_sql($pdo,'INSERT INTO '.table($config,'jobs').' (type,payload,run_at,status,created_at) VALUES (?,?,?,?,?)',['reference_check',json_encode(['source'=>'maintenance']),now(),'pending',now()]);
+}
+
 function school_presets(): array {
     return [
         'nido'=>['label'=>'Nido / sezione primavera','years'=>3,'sections'=>['A'],'subjects'=>['Attività educative'],'workflow'=>'early_childhood'],
@@ -1024,7 +1384,7 @@ function level_from_reference(?array $entry,string $fallback='primaria'): string
 function apply_school_preset(PDO $pdo,array $config,int $tenantId,int $campusId,int $yearId,string $levelCode,string $schoolType,array $sections,?string $trackCode,?string $trackName,?int $capacity,bool $generateClasses,bool $generateSubjects,?string $sourceCode=null): array {
     $presets=school_presets();if(!isset($presets[$levelCode]))throw new ValidationException('Ordine di scuola non valido.');
     $preset=$presets[$levelCode];
-    $sections=array_values(array_unique(array_filter(array_map(fn($v)=>strtoupper(trim((string)$v)),$sections),fn($v)=>preg_match('/^[A-Z0-9]{1,3}$/',$v))));
+    $sections=array_values(array_unique(array_filter(array_map(fn($v)=>strtoupper(trim((string)$v)),$sections),fn($v)=>preg_match('/^[A-Z]$/',$v))));
     if(!$sections)$sections=$preset['sections'];
     execute_sql($pdo,'INSERT INTO '.table($config,'school_profiles').' (tenant_id,campus_id,level_code,school_type,years_count,sections,study_track_code,study_track_name,default_capacity,workflow,source_reference_code,inherited_from,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE school_type=VALUES(school_type),years_count=VALUES(years_count),sections=VALUES(sections),study_track_name=VALUES(study_track_name),default_capacity=VALUES(default_capacity),workflow=VALUES(workflow),source_reference_code=VALUES(source_reference_code),status=\'active\',updated_at=VALUES(updated_at)',
         [$tenantId,$campusId,$levelCode,$schoolType,$preset['years'],implode(',',$sections),$trackCode,$trackName,$capacity,$preset['workflow'],$sourceCode,'preset','active',now(),now()]);
@@ -1052,8 +1412,8 @@ function apply_school_preset(PDO $pdo,array $config,int $tenantId,int $campusId,
 }
 function section_toggles(array $selected=[]): string {
     $html='<fieldset class="full"><legend>Sezioni</legend><div class="section-toggles">';
-    foreach(range('A','H') as $letter)$html.='<label class="toggle-chip"><input type="checkbox" name="sections[]" value="'.$letter.'"'.(in_array($letter,$selected,true)?' checked':'').'><span>'.$letter.'</span></label>';
-    return $html.'</div><span class="field-help">Seleziona una sola volta le sezioni: le classi vengono generate per ogni anno del percorso.</span></fieldset>';
+    foreach(range('A','Z') as $letter)$html.='<label class="toggle-chip"><input type="checkbox" name="sections[]" value="'.$letter.'"'.(in_array($letter,$selected,true)?' checked':'').'><span>'.$letter.'</span></label>';
+    return $html.'</div><span class="field-help">Seleziona una o più sezioni A–Z: le classi vengono generate per ogni anno del percorso, senza duplicati. Sezioni speciali o numeriche restano gestibili come eccezione dalla scheda classe.</span></fieldset>';
 }
 function track_options(string $selected=''): string {
     $html='<option value="">Nessun indirizzo specifico</option>';
@@ -1070,8 +1430,8 @@ function dashboard_page(PDO $pdo, array $config, array $user, array $context): s
         'Classi' => $visibleClassesForCounts === null ? (int)(fetch_one($pdo, 'SELECT COUNT(*) c FROM '.table($config,'classes').' WHERE tenant_id=?', [$tenant])['c'] ?? 0) : count($visibleClassesForCounts),
         'Lezioni oggi' => (int)(fetch_one($pdo, 'SELECT COUNT(*) c FROM '.table($config,'lessons').' WHERE tenant_id=? AND lesson_date=?', [$tenant, date('Y-m-d')])['c'] ?? 0),
     ];
-    $body = page_header($context, 'Buongiorno, ' . explode(' ', $user['name'])[0]);
-    $body .= '<div class="grid">';
+    $body = page_header($context, 'Buongiorno, ' . explode(' ', $user['name'])[0], 'Centro attività · '.role_label($context['role'])).'<section class="section" data-area="overview"><h2>Oggi e prossimi passi</h2><p class="muted">Lezioni, comunicazioni e attività da completare per il contesto selezionato.</p></section>';
+    $body .= '<div class="grid" data-area="overview">';
     foreach ($counts as $label=>$value) $body .= '<article class="tile"><small>'.h($label).'</small><strong>'.$value.'</strong><p>Aggiornato in tempo reale.</p></article>';
     $lessons = fetch_all($pdo,
         'SELECT l.*, c.name class_name, s.name subject_name, i.name teacher_name FROM '.table($config,'lessons').' l '
@@ -1113,7 +1473,9 @@ function classes_page(PDO $pdo, array $config, array $context): string {
     if(!in_array($view,['classes','config','campuses','years','subjects','assignments'],true))$view='classes';
     $body=page_header($context,'Classi e plessi','Organizzazione, anni scolastici e assegnazioni').invite_flash_html();
     $body.=tabs_html('classes',$view,['classes'=>'Classi e gruppi','config'=>'Configurazione guidata','campuses'=>'Plessi','years'=>'Anni scolastici','subjects'=>'Materie','assignments'=>'Assegnazioni']);
-    $campuses=fetch_all($pdo,'SELECT * FROM '.table($config,'campuses').' WHERE tenant_id=? ORDER BY status,name',[$tenant]);
+    $campuses=fetch_all($pdo,'SELECT * FROM '.table($config,'campuses').' WHERE tenant_id=? ORDER BY is_primary DESC,status,name',[$tenant]);
+    foreach($campuses as &$campusOption)$campusOption['display_name']=$campusOption['name'].(!empty($campusOption['is_primary'])?' · principale':''); unset($campusOption);
+    $primaryCampus=primary_campus($pdo,$config,$tenant);
     $years=fetch_all($pdo,'SELECT * FROM '.table($config,'academic_years').' WHERE tenant_id=? ORDER BY starts_on DESC',[$tenant]);
     $subjects=fetch_all($pdo,'SELECT * FROM '.table($config,'subjects').' WHERE tenant_id=? ORDER BY status,name',[$tenant]);
     $people=fetch_all($pdo,'SELECT p.*,i.email FROM '.table($config,'people').' p LEFT JOIN '.table($config,'identities').' i ON i.id=p.identity_id WHERE p.tenant_id=? AND p.status=\'active\' ORDER BY p.last_name,p.first_name LIMIT 500',[$tenant]);
@@ -1131,14 +1493,15 @@ function classes_page(PDO $pdo, array $config, array $context): string {
         $selectedSections=isset($_GET['sections'])?(array)$_GET['sections']:$preset['sections'];
         $previewClasses=[];
         for($grade=1;$grade<=$preset['years'];$grade++)foreach($selectedSections as $section)$previewClasses[]=$grade.'ª '.strtoupper((string)$section);
-        $body.='<section class="section detail-card"><h2>Configurazione guidata</h2><p class="muted">Ordine, tipologia, sezioni e indirizzo vengono dichiarati una sola volta. Anni, classi e materie derivano dal preset e restano modificabili come eccezioni.</p>'
+        $body.='<section class="section detail-card"><h2>Configurazione guidata</h2><p class="muted">Percorso, tipologia, sezioni A–Z e indirizzo vengono dichiarati una sola volta. Anni, classi e materie derivano dal preset e restano modificabili come eccezioni.</p>'
             .'<form method="get" class="toolbar"><input type="hidden" name="page" value="classes"><input type="hidden" name="view" value="config"><label class="toolbar-search">Codice meccanografico / riferimento<input name="lookup_code" value="'.h($lookupCode).'" placeholder="Es. RMIC000001"></label><button class="btn secondary">Cerca e precompila</button></form>';
         if($lookupCode)$body.=$lookup?'<div class="alert success"><strong>'.h($lookup['name']).'</strong> · '.h(trim(($lookup['municipality']??'').' '.($lookup['province']??'').' '.($lookup['region']??''))).'<br><span class="muted">Fonte: '.h($lookup['source_name'].' '.$lookup['source_version'].' · '.($lookup['license']??'')).'</span></div>':'<div class="alert info">Codice non presente nello snapshot locale. Puoi proseguire manualmente o chiedere al superadmin di aggiornare i riferimenti ministeriali.</div>';
+        if(!$campuses)$body.='<div class="alert info"><strong>Nessun plesso collegato.</strong> Crea prima la sede principale, poi applica la configurazione. <a href="?page=classes&view=campuses">Crea il plesso principale</a></div>';
         $body.='<form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="apply_school_preset"><input type="hidden" name="source_reference_code" value="'.h($lookupCode).'">'
             .'<label>Ordine / percorso<select name="level_code">';
-        foreach(school_presets() as $code=>$item)$body.='<option value="'.h($code).'"'.($code===$level?' selected':'').'>'.h($item['label'].' · '.$item['years'].' anni').'</option>';
+        $tenantLevels=tenant_level_codes($pdo,$config,$tenant); foreach(school_presets() as $code=>$item){if($tenantLevels && !in_array($code,$tenantLevels,true) && $code!==$level)continue;$body.='<option value="'.h($code).'"'.($code===$level?' selected':'').'>'.h($item['label'].' · '.$item['years'].' anni').'</option>';}
         $body.='</select></label><label>Tipologia<select name="school_type"><option value="statale">Statale</option><option value="paritaria">Paritaria</option><option value="privata">Privata</option></select></label>'
-            .'<label>Plesso<select name="campus_id">'.select_options($campuses,'id','name',null,'Seleziona').'</select></label>'
+            .'<label>Plesso collegato<select name="campus_id">'.select_options($campuses,'id','display_name',$primaryCampus['id']??null,'Seleziona').'</select><span class="field-help">Il plesso principale è preselezionato.</span></label>'
             .'<label>Anno scolastico<select name="academic_year_id">'.select_options($years,'id','label',null,'Seleziona').'</select></label>'
             .section_toggles($selectedSections)
             .'<label>Indirizzo / opzione di studio<select name="study_track_code">'.track_options().'</select></label>'
@@ -1152,14 +1515,26 @@ function classes_page(PDO $pdo, array $config, array $context): string {
         return $body.'</tbody></table></div></section>';
     }
     if($view==='campuses'){
-        if(can_manage($context))$body.='<section class="section"><h2>Nuovo plesso</h2><form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="create_campus"><label>Codice<input name="code" required placeholder="SEDE"></label><label>Nome<input name="name" required placeholder="Sede centrale"></label><label>Indirizzo<input name="address"></label><label>Città<input name="city"></label><label>CAP<input name="postal_code" inputmode="numeric"></label><label>Telefono<input name="phone" type="tel"></label><label class="full">Email<input name="email" type="email"></label></div><div class="actions"><span></span><button class="btn primary">Aggiungi plesso</button></div></form></section>';
-        $body.='<section class="section"><h2>Plessi</h2><div class="table-wrap"><table><thead><tr><th scope="col">Plesso</th><th scope="col">Codice</th><th scope="col">Contatti</th><th scope="col">Stato</th><th scope="col">Azioni</th></tr></thead><tbody>';
-        foreach($campuses as $c){
-            $body.='<tr><td><strong>'.h($c['name']).'</strong><br><span class="muted">'.h(trim(($c['address']??'').' '.($c['city']??''))).'</span></td><td>'.h($c['code']).'</td><td>'.h(trim(($c['email']??'').' '.($c['phone']??''))?:'—').'</td><td>'.status_badge($c['status']).'</td><td>';
-            if(can_manage($context))$body.='<details><summary>Modifica</summary><form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="update_campus"><input type="hidden" name="campus_id" value="'.(int)$c['id'].'"><label>Codice<input name="code" value="'.h($c['code']).'" required></label><label>Nome<input name="name" value="'.h($c['name']).'" required></label><label>Indirizzo<input name="address" value="'.h($c['address']).'"></label><label>Città<input name="city" value="'.h($c['city']).'"></label><label>Stato<select name="status"><option value="active"'.($c['status']==='active'?' selected':'').'>Attivo</option><option value="suspended"'.($c['status']==='suspended'?' selected':'').'>Sospeso</option><option value="archived"'.($c['status']==='archived'?' selected':'').'>Archiviato</option></select></label></div><div class="actions"><span></span><button class="btn secondary">Salva</button></div></form></details>';
-            $body.='</td></tr>';
+        if(!$campuses)$body.='<section class="section empty-state"><span class="pill">Primo passaggio</span><h2>Crea il plesso principale</h2><p>Questa istituzione non ha ancora sedi collegate. Definisci la prima sede: verrà marcata automaticamente come principale e potrà essere affiancata da altri plessi.</p></section>';
+        if(can_manage($context))$body.='<section class="section"><h2>'.($campuses?'Nuovo plesso collegato':'Prima sede/plesso').'</h2><p class="muted">'.($campuses?'Aggiungi una sede collegata all’istituzione. Solo un plesso può essere principale.':'La prima sede creata sarà il plesso principale dell’istituzione.').'</p><form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="create_campus"><label>Codice interno<input name="code" placeholder="SEDE"></label><label>Nome plesso<input name="name" required placeholder="Sede centrale"></label><label>Codice meccanografico / riferimento<input name="reference_code" placeholder="Es. RMEE000001"></label><label>Indirizzo<input name="address"></label><label>Comune<input name="city"></label><label>CAP<input name="postal_code" inputmode="numeric"></label><label>Provincia<input name="province"></label><label>Regione<input name="region"></label><label>Telefono<input name="phone" type="tel"></label><label>Email<input name="email" type="email"></label>'
+            .($campuses?'<label class="checkbox full"><input type="checkbox" name="is_primary" value="1"> Imposta come plesso principale</label>':'<input type="hidden" name="is_primary" value="1"><p class="muted full"><strong>Plesso principale:</strong> sì, prima sede dell’istituzione.</p>')
+            .'</div><div class="actions"><span></span><button class="btn primary">'.($campuses?'Aggiungi plesso':'Crea plesso principale').'</button></div></form></section>';
+        $body.='<section class="section"><h2>Plessi collegati</h2>';
+        if(!$campuses)$body.='<p class="muted">Nessun plesso collegato.</p>';
+        else{
+            $body.='<div class="table-wrap"><table><thead><tr><th scope="col">Plesso</th><th scope="col">Codici</th><th scope="col">Contatti</th><th scope="col">Stato</th><th scope="col">Azioni</th></tr></thead><tbody>';
+            foreach($campuses as $c){
+                $body.='<tr><td><strong>'.h($c['name']).'</strong>'.(!empty($c['is_primary'])?' <span class="badge">Principale</span>':'').'<br><span class="muted">'.h(trim(($c['address']??'').' '.($c['city']??'').' '.($c['province']??''))).'</span></td><td>'.h($c['code']).(!empty($c['reference_code'])?'<br><span class="muted">'.h($c['reference_code']).'</span>':'').'</td><td>'.h(trim(($c['email']??'').' '.($c['phone']??''))?:'—').'</td><td>'.status_badge($c['status']).'</td><td>';
+                if(can_manage($context)){
+                    if(empty($c['is_primary']) && $context['role']==='admin')$body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="set_primary_campus"><input type="hidden" name="campus_id" value="'.(int)$c['id'].'"><button class="btn secondary">Rendi principale</button></form>';
+                    $body.='<details><summary>Modifica</summary><form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="update_campus"><input type="hidden" name="campus_id" value="'.(int)$c['id'].'"><label>Codice interno<input name="code" value="'.h($c['code']).'" required></label><label>Nome plesso<input name="name" value="'.h($c['name']).'" required></label><label>Codice meccanografico / riferimento<input name="reference_code" value="'.h($c['reference_code']??'').'"></label><label>Indirizzo<input name="address" value="'.h($c['address']).'"></label><label>Comune<input name="city" value="'.h($c['city']).'"></label><label>CAP<input name="postal_code" value="'.h($c['postal_code']??'').'"></label><label>Provincia<input name="province" value="'.h($c['province']??'').'"></label><label>Regione<input name="region" value="'.h($c['region']??'').'"></label><label>Telefono<input name="phone" type="tel" value="'.h($c['phone']??'').'"></label><label>Email<input name="email" type="email" value="'.h($c['email']??'').'"></label><label>Stato<select name="status"><option value="active"'.($c['status']==='active'?' selected':'').'>Attivo</option><option value="suspended"'.($c['status']==='suspended'?' selected':'').'>Sospeso</option><option value="archived"'.($c['status']==='archived'?' selected':'').'>Archiviato</option></select></label>'
+                        .'<label class="checkbox"><input type="checkbox" name="is_primary" value="1"'.(!empty($c['is_primary'])?' checked':'').'> Plesso principale</label></div><div class="actions"><span class="muted">Il cambio principale è registrato.</span><button class="btn secondary">Salva</button></div></form></details>';
+                }
+                $body.='</td></tr>';
+            }
+            $body.='</tbody></table></div>';
         }
-        return $body.'</tbody></table></div></section>';
+        return $body.'</section>';
     }
     if($view==='years'){
         if(can_manage($context))$body.='<section class="section"><h2>Nuovo anno scolastico</h2><form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="create_year"><label>Etichetta<input name="label" required placeholder="2027/2028"></label><label>Stato<select name="status"><option value="planned">Pianificato</option><option value="active">Attivo</option><option value="archived">Archiviato</option></select></label><label>Inizio<input name="starts_on" type="date" required></label><label>Fine<input name="ends_on" type="date" required></label><label class="checkbox full"><input type="checkbox" name="is_current" value="1"> Anno corrente</label></div><div class="actions"><span></span><button class="btn primary">Aggiungi anno</button></div></form></section>';
@@ -1279,7 +1654,7 @@ function people_page(PDO $pdo, array $config, array $user, array $context): stri
     $classes=fetch_all($pdo,'SELECT c.*,cp.name campus_name,y.label year_label FROM '.table($config,'classes').' c LEFT JOIN '.table($config,'campuses').' cp ON cp.id=c.campus_id AND cp.tenant_id=c.tenant_id LEFT JOIN '.table($config,'academic_years').' y ON y.id=c.academic_year_id AND y.tenant_id=c.tenant_id WHERE c.tenant_id=? ORDER BY c.status,y.starts_on DESC,c.name',[$tenant]);
     foreach($classes as &$c)$c['label']=$c['name'].' · '.($c['year_label']?:'').' · '.($c['campus_name']?:'');
     unset($c);
-    $campuses=fetch_all($pdo,'SELECT * FROM '.table($config,'campuses').' WHERE tenant_id=? ORDER BY name',[$tenant]);
+    $campuses=fetch_all($pdo,'SELECT * FROM '.table($config,'campuses').' WHERE tenant_id=? ORDER BY is_primary DESC,name',[$tenant]);
     $q=normalize_search((string)($_GET['q']??''));
     [$page,$perPage,$offset]=pagination_params();
     if($view==='students' || !can_manage($context)){
@@ -1534,11 +1909,11 @@ function grades_page(PDO $pdo, array $config, array $user, array $context): stri
     $visible=visible_student_ids($pdo,$config,$user,$context);
     if($visible!==null)$students=array_values(array_filter($students,fn($s)=>in_array((int)$s['id'],$visible,true)));
     $subjects=fetch_all($pdo,'SELECT * FROM '.table($config,'subjects').' WHERE tenant_id=? ORDER BY name',[$tenant]);
-    $body=page_header($context,'Valutazioni');
+    $gradesView=(string)($_GET['view']??'valutazioni');if(!in_array($gradesView,['valutazioni','scrutini'],true))$gradesView='valutazioni';$body=page_header($context,'Valutazioni e scrutini','Area: '.($gradesView==='scrutini'?'Scrutini e pagelle':'Valutazioni')).tabs_html('grades',$gradesView,['valutazioni'=>'Valutazioni','scrutini'=>'Scrutini e pagelle']);
     if(can_manage($context)||is_teacher($context)){
         $so='';foreach($students as $s)$so.='<option value="'.(int)$s['id'].'">'.h($s['first_name'].' '.$s['last_name'].' · '.$s['class_name']).'</option>';
         $sub='';foreach($subjects as $s)$sub.='<option value="'.(int)$s['id'].'">'.h($s['name']).'</option>';
-        $body.='<section class="section"><h2>Nuova valutazione</h2><form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="create_grade">'
+        $body.='<section class="section" data-area="valutazioni"><h2>Nuova valutazione</h2><form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="create_grade">'
             .'<label>Studente<select name="student_id">'.$so.'</select></label><label>Materia<select name="subject_id">'.$sub.'</select></label>'
             .'<label>Data<input name="grade_date" type="date" value="'.date('Y-m-d').'"></label><label>Voto / giudizio<input name="value" placeholder="8 oppure Ottimo" required></label>'
             .'<label class="full">Descrizione<input name="description"></label><label class="checkbox full"><input type="checkbox" name="published" value="1" checked> Pubblica subito a studente e famiglia</label></div>'
@@ -1549,9 +1924,36 @@ function grades_page(PDO $pdo, array $config, array $user, array $context): stri
     if($visible!==null){ if(!$visible)$visible=[0]; $sql.=' AND g.student_id IN ('.implode(',',array_fill(0,count($visible),'?')).')'; if(is_parent($context)||is_student($context))$sql.=' AND g.published=1'; $params=array_merge($params,$visible); }
     $sql.=' ORDER BY g.grade_date DESC,g.id DESC LIMIT 100';
     $grades=fetch_all($pdo,$sql,$params);
-    $body.='<section class="section"><h2>Valutazioni registrate</h2><div class="table-wrap"><table><thead><tr><th scope="col">Data</th><th scope="col">Studente</th><th scope="col">Materia</th><th scope="col">Valutazione</th><th scope="col">Descrizione</th></tr></thead><tbody>';
+    $body.='<section class="section" data-area="valutazioni"><h2>Valutazioni registrate</h2><div class="table-wrap"><table><thead><tr><th scope="col">Data</th><th scope="col">Studente</th><th scope="col">Materia</th><th scope="col">Valutazione</th><th scope="col">Descrizione</th></tr></thead><tbody>';
     foreach($grades as $g)$body.='<tr><td>'.h(date('d/m/Y',strtotime($g['grade_date']))).'</td><td><strong>'.h($g['first_name'].' '.$g['last_name']).'</strong></td><td>'.h($g['subject_name']).'</td><td><span class="pill">'.h($g['value']).'</span></td><td>'.h($g['description']).'</td></tr>';
-    return $body.'</tbody></table></div></section>';
+    $body.='</tbody></table></div></section>';
+    // Scrutini e pagelle
+    $periods=fetch_all($pdo,'SELECT * FROM '.table($config,'assessment_periods').' WHERE tenant_id=? ORDER BY ends_on DESC',[$tenant]);
+    $classes=fetch_all($pdo,'SELECT * FROM '.table($config,'classes').' WHERE tenant_id=? AND status="active" ORDER BY name',[$tenant]);
+    $body.='<section class="section" id="scrutini" data-area="scrutini"><h2>Scrutini e pagelle</h2><p class="muted">Periodi di valutazione, proposte dalle valutazioni pubblicate, revisione collegiale, approvazione e pubblicazione controllata a studente e famiglia.</p>';
+    if(can_manage($context)){
+        $body.='<form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="create_assessment_period"><label>Nome periodo<input name="name" placeholder="Primo quadrimestre" required></label><label>Tipo<select name="period_type"><option value="quadrimestre">Quadrimestre</option><option value="trimestre">Trimestre</option><option value="finale">Finale</option><option value="intermedio">Intermedio</option></select></label><label>Dal<input type="date" name="starts_on" required></label><label>Al<input type="date" name="ends_on" required></label></div><div class="actions"><span></span><button class="btn secondary">Crea periodo</button></div></form>';
+        if($periods&&$classes){$po='';foreach($periods as $x)$po.='<option value="'.(int)$x['id'].'">'.h($x['name'].' · '.$x['status']).'</option>';$co='';foreach($classes as $x)$co.='<option value="'.(int)$x['id'].'">'.h($x['name']).'</option>';
+        $body.='<form method="post" class="inline-form mt-3">'.csrf_field().'<input type="hidden" name="action" value="generate_report_cards"><label>Periodo<select name="period_id">'.$po.'</select></label><label>Classe<select name="class_id">'.$co.'</select></label><button class="btn primary">Genera bozze pagelle</button></form>';}
+    }
+    $cards=fetch_all($pdo,'SELECT rc.*,p.name period_name,s.first_name,s.last_name,c.name class_name FROM '.table($config,'report_cards').' rc JOIN '.table($config,'assessment_periods').' p ON p.id=rc.period_id AND p.tenant_id=rc.tenant_id JOIN '.table($config,'students').' s ON s.id=rc.student_id AND s.tenant_id=rc.tenant_id LEFT JOIN '.table($config,'classes').' c ON c.id=rc.class_id AND c.tenant_id=rc.tenant_id WHERE rc.tenant_id=? ORDER BY p.ends_on DESC,s.last_name,s.first_name',[$tenant]);
+    if($visible!==null)$cards=array_values(array_filter($cards,fn($x)=>in_array((int)$x['student_id'],$visible,true)&&(can_manage($context)||is_teacher($context)||$x['status']==='published')));
+    if(!$cards)$body.=empty_state('Nessuna pagella','Crea un periodo e genera le bozze per una classe.');
+    foreach($cards as $card){
+        $items=fetch_all($pdo,'SELECT i.*,sub.name subject_name FROM '.table($config,'report_card_items').' i JOIN '.table($config,'subjects').' sub ON sub.id=i.subject_id AND sub.tenant_id=i.tenant_id WHERE i.tenant_id=? AND i.report_card_id=? ORDER BY sub.name',[$tenant,(int)$card['id']]);
+        $body.='<article class="school-card"><div class="school-head"><div><h3>'.h($card['first_name'].' '.$card['last_name']).'</h3><span class="muted">'.h($card['period_name'].' · '.($card['class_name']??'')).'</span></div><span class="pill">'.h(['draft'=>'Bozza','approved'=>'Approvata','published'=>'Pubblicata'][$card['status']]??$card['status']).'</span></div>';
+        if(can_manage($context)||is_teacher($context)){
+            $body.='<form method="post">'.csrf_field().'<input type="hidden" name="action" value="save_report_card"><input type="hidden" name="report_card_id" value="'.(int)$card['id'].'"><div class="table-wrap"><table><thead><tr><th>Materia</th><th>Proposta</th><th>Valutazione finale</th><th>Competenze / note</th></tr></thead><tbody>';
+            foreach($items as $it)$body.='<tr><td>'.h($it['subject_name']).'</td><td>'.h($it['proposed_value']?:'—').'</td><td><input name="final_value['.(int)$it['id'].']" value="'.h($it['final_value']?:$it['proposed_value']).'" aria-label="Valutazione finale '.h($it['subject_name']).'"></td><td><input name="competency['.(int)$it['id'].']" value="'.h($it['competency']).'" aria-label="Competenze '.h($it['subject_name']).'"></td></tr>';
+            $body.='</tbody></table></div><div class="form mt-3"><label>Esito<input name="outcome" value="'.h($card['outcome']).'" placeholder="Ammesso / Non ammesso / Sospensione giudizio"></label><label>Comportamento<input name="behavior" value="'.h($card['behavior']).'"></label><label>Assenze<input type="number" min="0" name="absences" value="'.(int)$card['absences'].'"></label><label class="full">Giudizio globale<textarea name="general_judgment" rows="2">'.h($card['general_judgment']).'</textarea></label></div><div class="actions"><span class="muted">Pubblicazione solo dopo approvazione.</span><span class="action-row"><button class="btn secondary" name="report_action" value="draft">Salva bozza</button><button class="btn secondary" name="report_action" value="approved">Approva</button><button class="btn primary" name="report_action" value="published">Pubblica pagella</button></span></div></form>';
+        }else{
+            $body.='<div class="table-wrap"><table><thead><tr><th>Materia</th><th>Valutazione</th><th>Competenze</th></tr></thead><tbody>';
+            foreach($items as $it)$body.='<tr><td>'.h($it['subject_name']).'</td><td><strong>'.h($it['final_value']?:$it['proposed_value']).'</strong></td><td>'.h($it['competency']).'</td></tr>';
+            $body.='</tbody></table></div><p><strong>Esito:</strong> '.h($card['outcome']?:'—').' · <strong>Comportamento:</strong> '.h($card['behavior']?:'—').' · <strong>Assenze:</strong> '.(int)$card['absences'].'</p>'.($card['general_judgment']?'<p>'.nl2br(h($card['general_judgment'])).'</p>':'');
+        }
+        $body.='</article>';
+    }
+    return '<div class="area-view area-'.$gradesView.'">'.$body.'</section></div>';
 }
 
 function communications_page(PDO $pdo, array $config, array $user, array $context): string {
@@ -1618,38 +2020,62 @@ function colloqui_page(PDO $pdo, array $config, array $user, array $context): st
 
 function platform_page(PDO $pdo, array $config, array $user): string {
     require_superadmin($pdo,$config,$user);
+    $platformView=(string)($_GET['view']??'overview'); if(!in_array($platformView,['overview','schools','references','demo','system'],true))$platformView='overview';
     $tenants=fetch_all($pdo,'SELECT t.*, COUNT(DISTINCT m.identity_id) users, COUNT(DISTINCT s.id) students FROM '.table($config,'tenants').' t LEFT JOIN '.table($config,'memberships').' m ON m.tenant_id=t.id LEFT JOIN '.table($config,'students').' s ON s.tenant_id=t.id GROUP BY t.id ORDER BY t.is_demo ASC,t.name');
     $demo=array_values(array_filter($tenants,fn($t)=>(int)$t['is_demo']===1));
+    $tenantLevels=[];foreach(fetch_all($pdo,'SELECT tenant_id,level_code FROM '.table($config,'tenant_levels').' WHERE status=\'active\' ORDER BY tenant_id,level_code') as $row)$tenantLevels[(int)$row['tenant_id']][]=$row['level_code'];
+    $tenantCampuses=[];foreach(fetch_all($pdo,'SELECT * FROM '.table($config,'campuses').' ORDER BY tenant_id,is_primary DESC,name') as $row)$tenantCampuses[(int)$row['tenant_id']][]=$row;
     $mode=setting($pdo,$config,'cron_mode')?:($config['cron_mode']??'none');
     $last=setting($pdo,$config,'last_maintenance')?:'mai';
-    $body=flash_html().invite_flash_html().'<header class="page-heading"><div class="eyebrow">Area piattaforma</div><h1>Piattaforma</h1><p class="lead">Gestisci scuole, demo e sistema. Il superadmin non entra automaticamente nei dati didattici delle scuole.</p></header>';
+    $body=flash_html().invite_flash_html().'<header class="page-heading"><div class="eyebrow">Area piattaforma</div><h1>Piattaforma</h1><p class="lead">Gestisci scuole, demo e sistema. Il superadmin non entra automaticamente nei dati didattici delle scuole.</p><p class="context-line">Piattaforma · Superadmin · Area: '.h(['overview'=>'Panoramica','schools'=>'Scuole','references'=>'Riferimenti ministeriali','demo'=>'Demo','system'=>'Sistema e backup'][$platformView]).'</p></header>'.app_update_banner($pdo,$config).tabs_html('platform',$platformView,['overview'=>'Panoramica','schools'=>'Scuole','references'=>'Riferimenti','demo'=>'Demo','system'=>'Sistema e backup']);
     if (!$tenants) {
-        $body.='<section class="empty-state"><span class="pill">Primo avvio</span><h2 class="mt-3">Piattaforma vuota, pronta per la prima scuola.</h2><p>Nessun dato didattico è presente. Crea la prima istituzione oppure installa una demo separata con dati inventati.</p>'
+        $body.='<section class="empty-state" data-area="overview"><span class="pill">Primo avvio</span><h2 class="mt-3">Piattaforma vuota, pronta per la prima scuola.</h2><p>Nessun dato didattico è presente. Crea la prima istituzione oppure installa una demo separata con dati inventati.</p>'
             .'<div class="choice-grid"><article class="choice"><h3>Crea una scuola</h3><p>Configura istituzione, codice, tipologia, plessi e amministratore scolastico.</p><a class="btn primary" href="#schools">Crea scuola</a></article>'
             .'<article class="choice"><h3>Installa la demo</h3><p>Due scuole sintetiche collegate per provare ruoli, registro, famiglia e cambio contesto.</p><form method="post">'.csrf_field().'<input type="hidden" name="action" value="install_demo"><button class="btn secondary" type="submit">Installa scuola demo</button></form></article></div></section>';
     } else {
         $active=count(array_filter($tenants,fn($t)=>$t['status']==='active'));
-        $body.='<div class="grid"><article class="tile"><small>Scuole</small><strong>'.count($tenants).'</strong><p>'.$active.' attive</p></article>'
+        $body.='<div class="grid" data-area="overview"><article class="tile"><small>Scuole</small><strong>'.count($tenants).'</strong><p>'.$active.' attive</p></article>'
             .'<article class="tile"><small>Demo</small><strong class="text-value">'.($demo?'Installata':'Non installata').'</strong><p>Solo dati inventati.</p></article>'
             .'<article class="tile"><small>Manutenzione</small><strong class="text-value">'.h(['none'=>'Senza cron','cronjob'=>'cron-job.org','hosting'=>'Cron hosting'][$mode]??$mode).'</strong><p>Ultima: '.h($last).'</p></article></div>';
     }
-    $body.='<section class="section" id="schools"><h2>Scuole</h2>';
+    $body.='<section class="section" data-area="overview"><h2>Stato scuole e prossimi passi</h2><p class="muted">Checklist di avvio per ogni istituzione: percorsi, plesso principale, amministratore, classi e studenti.</p>';
+    if(!$tenants)$body.=empty_state('Nessuna scuola','Crea la prima scuola dall’area Scuole oppure installa la demo separata.');
+    foreach($tenants as $t){$tid=(int)$t['id'];$checks=['Percorsi'=>count(tenant_level_codes($pdo,$config,$tid))>0,'Plesso principale'=>primary_campus($pdo,$config,$tid)!==null,'Amministratore'=>(int)(fetch_one($pdo,'SELECT COUNT(*) c FROM '.table($config,'memberships').' WHERE tenant_id=? AND role="admin" AND status="active"',[$tid])['c']??0)>0,'Classi'=>(int)$t['students']>=0&&(int)(fetch_one($pdo,'SELECT COUNT(*) c FROM '.table($config,'classes').' WHERE tenant_id=?',[$tid])['c']??0)>0,'Studenti'=>(int)$t['students']>0];
+      $body.='<div class="row"><div><strong>'.h($t['name']).'</strong><br><span class="muted">'.h(((int)$t['is_demo']?'Demo':'Scuola').' · '.tenant_status_label($t['status'])).'</span><div class="meta">';
+      foreach($checks as $label=>$ok)$body.='<span class="'.($ok?'badge':'badge warn').'">'.($ok?'✓ ':'○ ').h($label).'</span>';
+      $body.='</div></div><a class="btn secondary" href="?page=platform&view=schools#school-'.$tid.'">Apri scuola</a></div>';}
+    $body.='</section>';
+    $body.='<section class="section" id="schools" data-area="schools"><h2>Scuole</h2>';
     if (!$tenants) $body.='<p class="muted">Nessuna scuola presente.</p>';
     foreach ($tenants as $t) {
         $statusBadge=$t['status']==='active'?'badge':($t['status']==='suspended'?'badge warn':'badge bad');
-        $body.='<article class="school-card"><div class="school-head"><div><h3>'.h($t['name']).'</h3><span class="muted">'.h($t['code']).'</span></div><div class="action-row"><span class="'.$statusBadge.'">'.h(tenant_status_label($t['status'])).'</span>'.((int)$t['is_demo']?'<span class="pill">Demo</span>':'').'</div></div>'
+        $body.='<article class="school-card" id="school-'.(int)$t['id'].'"><div class="school-head"><div><h3>'.h($t['name']).'</h3><span class="muted">'.h($t['code']).'</span></div><div class="action-row"><span class="'.$statusBadge.'">'.h(tenant_status_label($t['status'])).'</span>'.((int)$t['is_demo']?'<span class="pill">Demo</span>':'').'</div></div>'
             .'<div class="meta"><span class="pill">'.h(ucfirst($t['type'])).'</span><span class="pill">'.(int)$t['users'].' utenti</span><span class="pill">'.(int)$t['students'].' studenti</span></div>'
             .'<form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="update_school"><input type="hidden" name="tenant_id" value="'.(int)$t['id'].'">'
             .'<label>Nome scuola<input name="name" value="'.h($t['name']).'" required></label>'
             .'<label>Tipologia<select name="type">'
             .'<option value="statale"'.($t['type']==='statale'?' selected':'').'>Statale</option><option value="paritaria"'.($t['type']==='paritaria'?' selected':'').'>Paritaria</option><option value="privata"'.($t['type']==='privata'?' selected':'').'>Privata</option></select></label>'
-            .'<label>Ordini di scuola<input name="levels" value="'.h($t['levels']??'').'" placeholder="Infanzia, Primaria, Secondaria"></label>'
-            .'<label>Plessi<input name="campuses" value="'.h($t['campuses']??'').'" placeholder="Sede centrale, Plesso Nord"></label></div>'
+            .level_multiselect($tenantLevels[(int)$t['id']]??level_codes_from_text((string)($t['levels']??''))).'</div>'
             .'<div class="actions"><div class="action-row">';
         if ($t['status']==='active') $body.='<button class="btn secondary" name="status_action" value="suspend" type="submit">Sospendi</button>';
         if ($t['status']!=='active') $body.='<button class="btn secondary" name="status_action" value="activate" type="submit">Riattiva</button>';
         if ($t['status']!=='archived') $body.='<button class="btn danger" name="status_action" value="archive" type="submit">Archivia</button>';
-        $body.='</div><button class="btn primary" type="submit">Salva modifiche</button></div></form></article>';
+        $body.='</div><button class="btn primary" type="submit">Salva modifiche</button></div></form>';
+        $linkedCampuses=$tenantCampuses[(int)$t['id']]??[];
+        $body.='<div class="linked-campuses"><h4>Plessi collegati</h4>';
+        if(!$linkedCampuses){
+            $body.='<div class="alert info"><strong>Nessun plesso collegato.</strong> Crea ora la prima sede: sarà marcata come principale.</div>'
+                .'<form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="create_tenant_campus"><input type="hidden" name="tenant_id" value="'.(int)$t['id'].'"><input type="hidden" name="is_primary" value="1"><label>Nome prima sede/plesso<input name="name" required value="Sede centrale"></label><label>Codice interno<input name="code" value="SEDE"></label><label>Codice meccanografico / riferimento<input name="reference_code" value="'.h($t['code']).'"></label><label>Indirizzo<input name="address"></label><label>Comune<input name="city"></label><label>CAP<input name="postal_code"></label></div><div class="actions"><span></span><button class="btn primary">Crea plesso principale</button></div></form>';
+        }else{
+            $body.='<div class="campus-list">';
+            foreach($linkedCampuses as $campus){
+                $body.='<div class="row"><div><strong>'.h($campus['name']).'</strong>'.(!empty($campus['is_primary'])?' <span class="badge">Principale</span>':'').'<br><span class="muted">'.h(trim(($campus['reference_code']?:$campus['code']).' · '.($campus['address']??'').' '.($campus['city']??''))).'</span></div>';
+                if(empty($campus['is_primary']))$body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="set_tenant_primary_campus"><input type="hidden" name="tenant_id" value="'.(int)$t['id'].'"><input type="hidden" name="campus_id" value="'.(int)$campus['id'].'"><button class="btn secondary">Rendi principale</button></form>';
+                $body.='</div>';
+            }
+            $body.='</div><details><summary>Aggiungi plesso collegato</summary><form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="create_tenant_campus"><input type="hidden" name="tenant_id" value="'.(int)$t['id'].'"><label>Nome plesso<input name="name" required placeholder="Plesso Nord"></label><label>Codice interno<input name="code" placeholder="NORD"></label><label>Codice meccanografico / riferimento<input name="reference_code"></label><label>Indirizzo<input name="address"></label><label>Comune<input name="city"></label><label>CAP<input name="postal_code"></label><label class="checkbox full"><input type="checkbox" name="is_primary" value="1"> Imposta come plesso principale</label></div><div class="actions"><span></span><button class="btn secondary">Aggiungi plesso</button></div></form></details>';
+        }
+        $body.='</div></article>';
     }
     $lookupCode=strtoupper(trim((string)($_GET['lookup_code']??'')));
     $lookup=$lookupCode?reference_lookup($pdo,$config,$lookupCode):null;
@@ -1660,35 +2086,67 @@ function platform_page(PDO $pdo, array $config, array $user): string {
         .'<label>Nome scuola<input name="name" required value="'.h($lookup['name']??'').'" placeholder="Istituto Comprensivo…"></label>'
         .'<label>Codice meccanografico / codice pubblico<input name="code" required value="'.h($lookupCode).'" placeholder="RMIC000001"></label>'
         .'<label>Tipologia<select name="type"><option value="statale"'.(($lookup['school_type']??'')==='statale'?' selected':'').'>Statale</option><option value="paritaria"'.(($lookup['school_type']??'')==='paritaria'?' selected':'').'>Paritaria</option><option value="privata"'.(($lookup['school_type']??'')==='privata'?' selected':'').'>Privata</option></select></label>'
-        .'<label>Ordine / percorso iniziale<select name="level_code">';
-    foreach(school_presets() as $presetCode=>$preset)$body.='<option value="'.h($presetCode).'"'.($presetCode===$lookupLevel?' selected':'').'>'.h($preset['label'].' · '.$preset['years'].' anni').'</option>';
-    $body.='</select></label>'
-        .'<label>Ordini di scuola<input name="levels" value="'.h(school_presets()[$lookupLevel]['label']).'" placeholder="Infanzia, Primaria, Secondaria"></label>'
-        .'<label>Plesso iniziale<input name="campuses" value="'.h($lookup['name']??'Sede centrale').'" placeholder="Sede centrale"></label>'
+        .level_multiselect([$lookupLevel])
+        .'<fieldset class="full campus-fieldset"><legend>Prima sede/plesso</legend><p class="muted">La sede creata con la scuola viene collegata all’istituzione e marcata come <strong>plesso principale</strong>. Altri plessi possono essere aggiunti subito dopo.</p><div class="form">'
+        .'<label>Nome prima sede/plesso<input name="primary_campus_name" required value="'.h($lookup['name']??'Sede centrale').'" placeholder="Sede centrale"></label>'
+        .'<label>Codice interno plesso<input name="primary_campus_code" value="SEDE"></label>'
+        .'<label>Codice meccanografico / riferimento plesso<input name="primary_campus_reference_code" value="'.h($lookupCode).'" placeholder="Codice della sede, se diverso"></label>'
+        .'<label>Indirizzo<input name="primary_campus_address" value="'.h(!empty($lookup['metadata']) ? (json_decode((string)$lookup['metadata'],true)['indirizzoscuola']??json_decode((string)$lookup['metadata'],true)['indirizzo']??'') : '').'"></label>'
+        .'<label>Comune<input name="primary_campus_city" value="'.h($lookup['municipality']??'').'"></label>'
+        .'<label>CAP<input name="primary_campus_postal_code" value="'.h(!empty($lookup['metadata']) ? (json_decode((string)$lookup['metadata'],true)['capscuola']??json_decode((string)$lookup['metadata'],true)['cap']??'') : '').'"></label>'
+        .'<label>Provincia<input name="primary_campus_province" value="'.h($lookup['province']??'').'"></label>'
+        .'<label>Regione<input name="primary_campus_region" value="'.h($lookup['region']??'').'"></label>'
+        .'</div></fieldset>'
         .section_toggles(school_presets()[$lookupLevel]['sections'])
         .'<label>Indirizzo / opzione<select name="study_track_code">'.track_options().'</select></label>'
-        .'<label class="checkbox"><input type="checkbox" name="generate_preset" value="1" checked> Genera classi e materie dal preset</label>'
+        .'<label class="checkbox"><input type="checkbox" name="generate_preset" value="1" checked> Genera classi e materie dai preset dei percorsi selezionati</label>'
         .'<label>Nome amministratore scuola<input name="admin_name" required></label>'
         .'<label>Email amministratore scuola<input name="admin_email" type="email" required></label>'
         .'<p class="muted full">L’amministratore riceve un link di invito monouso e sceglie personalmente la password.</p>'
         .'</div><div class="actions"><span class="muted">Il superadmin non diventa amministratore della scuola.</span><button class="btn primary" type="submit">Crea scuola</button></div></form></section>';
 
     $referenceSources=fetch_all($pdo,'SELECT s.*,COUNT(e.id) entries FROM '.table($config,'reference_sources').' s LEFT JOIN '.table($config,'reference_entries').' e ON e.source_id=s.id GROUP BY s.id ORDER BY s.created_at DESC LIMIT 20');
-    $body.='<section class="section" id="references"><h2>Riferimenti ministeriali locali</h2><p class="muted">Snapshot JSON/XML/CSV ufficiali importati in modo controllato, con fonte, licenza, versione, data e SHA-256. Nessuna chiamata runtime a terzi e nessun dato personale inviato all’esterno.</p>'
+    $referenceMode=reference_update_mode($pdo,$config);$referenceStatus=reference_update_status($pdo,$config);$referenceLastCheck=setting($pdo,$config,'reference_last_check');
+    $body.='<section class="section" id="references" data-area="references"><h2>Riferimenti ministeriali</h2><p class="muted">Dataset ufficiali già precompilati dal Portale unico dei dati della scuola. Il superadmin deve solo selezionare <strong>Aggiorna</strong>: origine, licenza, formato, schema e checksum vengono verificati prima dell’applicazione. Nessun dato personale viene inviato e l’applicazione resta utilizzabile senza aggiornamento.</p>';
+    $availableReferences=array_filter($referenceStatus,fn($row)=>($row['state']??'')==='available');
+    if($availableReferences)$body.='<div class="alert info"><strong>Aggiornamento disponibile</strong> per '.count($availableReferences).' dataset ministeriali. Controlla versioni ed esiti nella tabella, poi seleziona Aggiorna.</div>';
+    $body.='<form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="set_reference_update_mode"><label>Aggiornamento periodico<select name="reference_update_mode"><option value="notify"'.($referenceMode==='notify'?' selected':'').'>Solo avviso</option><option value="auto"'.($referenceMode==='auto'?' selected':'').'>Automatico controllato</option><option value="off"'.($referenceMode==='off'?' selected':'').'>Disattivato</option></select><span class="field-help">Controllo settimanale tramite cron hosting, cron-job.org, manutenzione manuale o visite alla piattaforma.</span></label>'
+        .'<div><strong>Ultimo controllo</strong><br>'.h($referenceLastCheck?:'Mai eseguito').'<br><span class="muted">Modalità: '.h(['notify'=>'solo avviso','auto'=>'automatico','off'=>'disattivato'][$referenceMode]).'</span></div></div><div class="actions"><button class="btn secondary" name="action" value="check_reference_updates">Controlla ora</button><button class="btn primary">Salva modalità</button></div></form>';
+    $body.='<div class="table-wrap"><table><thead><tr><th scope="col">Elemento da aggiornare</th><th scope="col">Origine e scopo</th><th scope="col">Versione attuale</th><th scope="col">Versione disponibile</th><th scope="col">Verifica</th><th scope="col">Azione</th></tr></thead><tbody>';
+    foreach(reference_catalog_definitions() as $code=>$definition){
+        $installed=reference_installed_source($pdo,$config,$code);$state=$referenceStatus[$code]??[];
+        $stateLabel=['available'=>'Aggiornamento disponibile','staged'=>'Preparato: anteprima pronta','current'=>'Aggiornato','rolled_back'=>'Rollback applicato','error'=>'Errore controllo'][$state['state']??'']??($installed?'Installato':'Non installato');
+        $diff=$state['diff']??null;
+        $body.='<tr><td><strong>'.h($definition['name']).'</strong><br><span class="muted">'.h($code).' · CSV · IODL 2.0</span></td>'
+            .'<td>Portale unico dei dati della scuola<br><span class="muted">'.h($definition['purpose']).'</span><br><a href="'.h($definition['catalog_url']).'" rel="noopener noreferrer">Catalogo ufficiale</a></td>'
+            .'<td>'.h($installed?($installed['version'].' · '.($installed['data_date']?:'data non indicata').' · '.(int)$installed['entries'].' voci'):'Non installato').'</td>'
+            .'<td>'.h(!empty($state['version'])?($state['version'].' · '.($state['data_date']??'').(!empty($state['size'])?' · '.number_format(((int)$state['size'])/1048576,1,',','.').' MB':'')):'Da verificare').'<br><span class="badge '.(($state['state']??'')==='available'||($state['state']??'')==='staged'?'warn':'').'">'.h($stateLabel).'</span></td>'
+            .'<td>'.h($state['verification']??'Origine HTTPS, licenza, schema e SHA-256 verificati durante Aggiorna')
+            .($diff?'<br><span class="muted">Anteprima: '.(int)$diff['entries'].' voci · '.(int)$diff['new'].' nuove · '.(int)$diff['changed'].' modificate · '.(int)$diff['removed'].' rimosse</span>':'')
+            .(!empty($state['checksum'])?'<br><code>SHA-256 '.h(substr($state['checksum'],0,16)).'…</code>':'')
+            .(!empty($state['error'])?'<br><span class="muted">'.h($state['error']).'</span>':'').'</td><td><div class="action-row">'
+            .'<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="update_reference"><input type="hidden" name="dataset_code" value="'.h($code).'"><button class="btn primary">Aggiorna</button></form>';
+        if(($state['state']??'')==='staged')$body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="apply_reference_update"><input type="hidden" name="dataset_code" value="'.h($code).'"><button class="btn secondary">Applica anteprima</button></form>';
+        $previous=fetch_one($pdo,'SELECT id FROM '.table($config,'reference_sources').' WHERE code=? AND status=\'archived\' LIMIT 1',[$code]);
+        if($previous)$body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="rollback_reference"><input type="hidden" name="dataset_code" value="'.h($code).'"><button class="btn ghost">Rollback</button></form>';
+        $body.='</div></td></tr>';
+    }
+    $body.='</tbody></table></div>';
+    $body.='<details><summary>Opzioni avanzate: importazione manuale di eccezione</summary><p class="muted">Usare solo se il download ufficiale non è raggiungibile dall’hosting o per dizionari ufficiali aggiuntivi. Il flusso ordinario non richiede URL o schema manuali.</p>'
         .'<form method="post" enctype="multipart/form-data"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="import_reference">'
         .'<label>Codice fonte<input name="source_code" required placeholder="MIM-SCUOLE-STATALI"></label><label>Nome fonte<input name="source_name" required placeholder="Anagrafe scuole statali"></label>'
         .'<label>Versione / anno<input name="version" required placeholder="2026/2027"></label><label>Data dati<input name="data_date" type="date"></label>'
         .'<label>URL ufficiale<input name="source_url" type="url" placeholder="https://dati.istruzione.it/..."></label><label>Licenza<input name="license" value="IODL 2.0"></label>'
         .'<label>Tipo voci<select name="entry_type"><option value="school">Istituzioni/plessi</option><option value="study_track">Indirizzi/opzioni</option><option value="subject">Materie</option><option value="competition_class">Classi di concorso</option><option value="municipality">Comuni</option><option value="province">Province</option><option value="region">Regioni</option></select></label>'
         .'<label>File JSON/XML/CSV<input type="file" name="reference_file" accept=".json,.xml,.csv,application/json,text/xml,text/csv" required></label></div>'
-        .'<div class="actions"><span class="muted">Massimo 20 MB. Il checksum viene calcolato e registrato.</span><button class="btn primary">Importa snapshot</button></div></form>';
+        .'<div class="actions"><span class="muted">Massimo 20 MB. Il checksum viene calcolato e registrato.</span><button class="btn secondary">Importa snapshot manuale</button></div></form></details>';
     if($referenceSources){
-        $body.='<div class="table-wrap"><table><thead><tr><th scope="col">Fonte</th><th scope="col">Versione</th><th scope="col">Voci</th><th scope="col">Licenza</th><th scope="col">SHA-256</th></tr></thead><tbody>';
-        foreach($referenceSources as $source)$body.='<tr><td><strong>'.h($source['name']).'</strong><br><span class="muted">'.h($source['code']).'</span></td><td>'.h($source['version']).'</td><td>'.(int)$source['entries'].'</td><td>'.h($source['license']?:'—').'</td><td><code>'.h(substr($source['checksum'],0,16)).'…</code></td></tr>';
+        $body.='<h3>Snapshot installati</h3><div class="table-wrap"><table><thead><tr><th scope="col">Fonte</th><th scope="col">Versione</th><th scope="col">Voci</th><th scope="col">Licenza</th><th scope="col">SHA-256</th></tr></thead><tbody>';
+        foreach($referenceSources as $source)$body.='<tr><td><strong>'.h($source['name']).'</strong><br><span class="muted">'.h($source['code'].' · '.$source['status']).'</span></td><td>'.h($source['version']).'</td><td>'.(int)$source['entries'].'</td><td>'.h($source['license']?:'—').'</td><td><code>'.h(substr($source['checksum'],0,16)).'…</code></td></tr>';
         $body.='</tbody></table></div>';
     }
     $body.='</section>';
-    $body.='<section class="section" id="demo"><h2>Scuola demo</h2>';
+    $body.='<section class="section" id="demo" data-area="demo"><h2>Scuola demo</h2>';
     if ($demo) {
         $body.='<p>Demo installata: <strong>'.h(implode(', ',array_map(fn($t)=>$t['name'],$demo))).'</strong>. Contiene solo dati inventati.</p>'
             .'<div class="demo"><strong>Account demo</strong><br>admin@jisshi.local · segreteria@jisshi.local · docente@jisshi.local<br>genitore@jisshi.local · studente@jisshi.local<br>Password: <code>JisshiDemo2026!</code></div>'
@@ -1703,9 +2161,13 @@ function platform_page(PDO $pdo, array $config, array $user): string {
     $base=(is_https()?'https':'http').'://'.$host.($_SERVER['SCRIPT_NAME']??'/index.php');
     $installedManifest=is_file(JISSHI_ROOT.'/jisshi-storage/installed-release.json') ? json_decode((string)file_get_contents(JISSHI_ROOT.'/jisshi-storage/installed-release.json'),true) : null;
     $installedVersion=is_array($installedManifest) ? (string)($installedManifest['version']??JISSHI_VERSION) : JISSHI_VERSION;
-    $body.='<section class="section" id="system"><h2>Sistema e aggiornamenti</h2><p><strong>Versione pacchetto:</strong> '.h($installedVersion).' · <strong>Migrazioni:</strong> applicate automaticamente e in modo idempotente all’avvio.</p>'
+    $tenantOptions='';foreach($tenants as $t)$tenantOptions.='<option value="'.(int)$t['id'].'">'.h($t['name'].' · '.((int)$t['is_demo']?'Demo':'Scuola').' · '.tenant_status_label($t['status'])).'</option>';
+    $tenantBackupPreview='';$preview=$_SESSION['tenant_backup_preview']??null;
+    if($preview){$m=$preview['manifest'];$counts='';foreach((array)($m['counts']??[]) as $k=>$v)if($v)$counts.='<span class="pill">'.h($k).': '.(int)$v.'</span> ';
+      $tenantBackupPreview='<div class="alert info"><strong>Anteprima ripristino tenant</strong><br>Origine: '.h(($m['tenant']['name']??'').' ('.($m['tenant']['code']??'').')').' · Versione: '.h($m['version']??'').' · Creato: '.h($m['created_at']??'').'<br>Checksum: <code>'.h(substr((string)($m['checksum']??''),0,24)).'…</code><div class="meta">'.$counts.'</div><p>Sarà sostituita solo la scuola di destinazione selezionata. Prima viene salvato uno snapshot pre-ripristino per rollback.</p><form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="confirm_tenant_backup"><label>Conferma forte<input name="confirm_text" placeholder="RIPRISTINA TENANT" required autocomplete="off"></label><button class="btn danger">Ripristina solo questa scuola</button></form></div>';}
+    $body.='<section class="section" id="system" data-area="system"><h2>Sistema e aggiornamenti</h2><p><strong>Versione pacchetto:</strong> '.h($installedVersion).' · <strong>Migrazioni:</strong> applicate automaticamente e in modo idempotente all’avvio.</p>'
         .'<div class="alert info"><strong>Come aggiornare:</strong> scarica prima il backup completo. Poi usa il pulsante qui sotto: il bootstrap <code>index.php</code> scarica l’ultima release ufficiale da GitHub, verifica SHA-256 e manifest, crea staging e backup dei file, preserva <code>jisshi-config.php</code>, <code>jisshi-storage/</code> e database, sostituisce i file applicativi e consente rollback. Se l’hosting blocca il download HTTPS, carica manualmente lo ZIP ufficiale e il suo SHA-256.</div>'
-        .'<div class="action-row"><form method="post" action="index.php">'.csrf_field().'<input type="hidden" name="action" value="bootstrap_update"><button class="btn primary" type="submit">Scarica e installa aggiornamento da GitHub</button></form></div>'
+        .'<div class="action-row"><form method="post" action="index.php">'.csrf_field().'<input type="hidden" name="action" value="bootstrap_update"><button class="btn primary" type="submit">Scarica e installa aggiornamento da GitHub</button></form><form method="post">'.csrf_field().'<input type="hidden" name="action" value="check_app_update"><button class="btn secondary" type="submit">Controlla aggiornamenti</button></form></div><p class="muted">Controllo automatico giornaliero tramite manutenzione/cron; ultimo controllo: '.h(app_update_status($pdo,$config)['checked_at']??'mai').'. Nessun dato personale viene inviato.</p>'
         .'<form method="post" action="index.php" enctype="multipart/form-data" class="mt-4"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="bootstrap_upload_update">'
         .'<label>ZIP release ufficiale<input type="file" name="package" accept=".zip,application/zip" required></label>'
         .'<label>SHA-256 atteso<input name="sha256" pattern="[A-Fa-f0-9]{64}" required autocomplete="off" placeholder="64 caratteri esadecimali"></label></div>'
@@ -1715,12 +2177,16 @@ function platform_page(PDO $pdo, array $config, array $user): string {
         .'<div class="action-row"><form method="post">'.csrf_field().'<input type="hidden" name="action" value="run_maintenance"><button class="btn primary">Esegui manutenzione ora</button></form>'
         .'<form method="post" action="?route=backup">'.csrf_field().'<button class="btn secondary">Scarica backup completo</button></form></div>'
         .'<form method="post" class="mt-4"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="set_cron_mode"><label>Modalità manutenzione<select name="cron_mode"><option value="none"'.($mode==='none'?' selected':'').'>Senza cron</option><option value="cronjob"'.($mode==='cronjob'?' selected':'').'>cron-job.org</option><option value="hosting"'.($mode==='hosting'?' selected':'').'>Cron hosting</option></select></label></div><div class="actions"><span></span><button class="btn secondary">Salva modalità</button></div></form>'
-        .'<h3>Ripristino backup completo</h3><form method="post" enctype="multipart/form-data">'.csrf_field().'<input type="hidden" name="action" value="restore_backup"><label>File backup JSON<input type="file" name="backup" accept="application/json,.json" required></label><label class="checkbox mt-3"><input type="checkbox" name="confirm" value="1" required> Confermo: i dati attuali verranno sostituiti</label><div class="actions"><span></span><button class="btn danger">Ripristina backup</button></div></form></section>';
+        .'<h3>Backup selettivo per scuola</h3><p>Esporta o ripristina una sola scuola senza toccare gli altri tenant. Il file contiene manifest, conteggi e checksum; la passphrase facoltativa applica cifratura AES-256-GCM.</p>'
+        .'<form method="post" action="?route=tenant_backup_export"><div class="form">'.csrf_field().'<label>Scuola<select name="tenant_id">'.$tenantOptions.'</select></label><label>Passphrase cifratura facoltativa<input type="password" name="passphrase" autocomplete="new-password" placeholder="Almeno 12 caratteri"></label></div><div class="actions"><span class="muted">Le password degli account non sono incluse nel backup tenant.</span><button class="btn secondary">Scarica backup scuola</button></div></form>'
+        .'<form method="post" enctype="multipart/form-data" class="mt-4"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="preview_tenant_backup"><label>Scuola di destinazione<select name="tenant_id">'.$tenantOptions.'</select></label><label>File backup tenant<input type="file" name="backup" accept="application/json,.json" required></label><label>Passphrase se cifrato<input type="password" name="passphrase" autocomplete="current-password"></label></div><div class="actions"><span class="muted">Prima viene mostrata un’anteprima; nessun dato viene sostituito in questa fase.</span><button class="btn secondary">Anteprima ripristino tenant</button></div></form>'
+        .$tenantBackupPreview
+        .'<h3>Ripristino backup completo piattaforma</h3><form method="post" enctype="multipart/form-data">'.csrf_field().'<input type="hidden" name="action" value="restore_backup"><label>File backup JSON<input type="file" name="backup" accept="application/json,.json" required></label><label class="checkbox mt-3"><input type="checkbox" name="confirm" value="1" required> Confermo: i dati attuali verranno sostituiti</label><div class="actions"><span></span><button class="btn danger">Ripristina backup</button></div></form></section>';
 
     $audit=fetch_all($pdo,'SELECT a.*,i.name identity_name,t.name tenant_name FROM '.table($config,'audit').' a LEFT JOIN '.table($config,'identities').' i ON i.id=a.identity_id LEFT JOIN '.table($config,'tenants').' t ON t.id=a.tenant_id ORDER BY a.created_at DESC LIMIT 30');
-    $body.='<section class="section"><h2>Audit piattaforma</h2><div class="table-wrap"><table><thead><tr><th scope="col">Quando</th><th scope="col">Utente</th><th scope="col">Scuola</th><th scope="col">Azione</th><th scope="col">Dettagli</th></tr></thead><tbody>';
+    $body.='<section class="section" data-area="system"><h2>Audit piattaforma</h2><div class="table-wrap"><table><thead><tr><th scope="col">Quando</th><th scope="col">Utente</th><th scope="col">Scuola</th><th scope="col">Azione</th><th scope="col">Dettagli</th></tr></thead><tbody>';
     foreach($audit as $a)$body.='<tr><td>'.h($a['created_at']).'</td><td>'.h($a['identity_name']?:'Sistema').'</td><td>'.h($a['tenant_name']?:'Piattaforma').'</td><td>'.h($a['action']).'</td><td>'.h($a['details']).'</td></tr>';
-    return $body.'</tbody></table></div></section>';
+    return '<div class="area-view area-'.$platformView.'">'.$body.'</tbody></table></div></section></div>';
 }
 
 function handle_platform_action(PDO $pdo, array $config, array $user): void {
@@ -1730,20 +2196,7 @@ function handle_platform_action(PDO $pdo, array $config, array $user): void {
         if ($action==='logout') {
             $_SESSION=[]; if(ini_get('session.use_cookies')){ $cp=session_get_cookie_params(); setcookie(session_name(),'',time()-42000,$cp['path'],$cp['domain'],$cp['secure'],$cp['httponly']); } session_destroy(); redirect('?page=login');
         }
-        if ($action==='switch_context') {
-            $id=(int)($_POST['membership_id']??-1);
-            if ($id===0) {
-                require_superadmin($pdo,$config,$user);
-                $_SESSION['context_mode']='platform'; unset($_SESSION['membership_id']);
-                session_regenerate_id(true); rotate_csrf(); redirect('?page=platform');
-            }
-            $allowed=false;
-            foreach(memberships($pdo,$config,(int)$user['id']) as $m) {
-                if((int)$m['id']===$id && ($m['tenant_status']??'active')==='active'){$_SESSION['membership_id']=$id;$_SESSION['context_mode']='tenant';$allowed=true;}
-            }
-            if(!$allowed) throw new ValidationException('Scuola o ruolo non disponibile per il tuo account.');
-            session_regenerate_id(true); rotate_csrf(); redirect('?page=dashboard');
-        }
+        if ($action==='switch_context') { $ok=switch_context_value($pdo,$config,$user,true); redirect($ok && !empty($_SESSION['platform_tenant_id']) ? '?page=platform&view=schools#school-'.(int)$_SESSION['platform_tenant_id'] : ($ok && (($_SESSION['context_mode']??'')==='tenant') ? '?page=dashboard' : '?page=platform')); }
         require_superadmin($pdo,$config,$user);
         switch($action){
             case 'create_school':
@@ -1752,23 +2205,31 @@ function handle_platform_action(PDO $pdo, array $config, array $user): void {
                 if(!preg_match('/^[A-Z0-9_-]+$/',$code)) throw new ValidationException('Codice scuola non valido.');
                 $type=(string)($_POST['type']??'statale');
                 if(!in_array($type,['statale','paritaria','privata'],true)) throw new ValidationException('Tipologia scuola non valida.');
-                $levels=clean_text($_POST['levels']??'',500,'Ordini di scuola',false);
-                $campuses=clean_text($_POST['campuses']??'',500,'Plessi',false);
+                $levelCodes=selected_level_codes($_POST['level_codes']??($_POST['levels']??[]),[level_from_reference(reference_lookup($pdo,$config,$code),'primaria')]);
+                if(!$levelCodes)throw new ValidationException('Seleziona almeno un percorso presente nell’istituto.');
+                $primaryCampusName=clean_text($_POST['primary_campus_name']??($_POST['campuses']??'Sede centrale'),190,'Nome prima sede/plesso');
                 $adminName=clean_text($_POST['admin_name']??'',190,'Nome amministratore scuola');
                 $adminEmail=valid_email((string)($_POST['admin_email']??''));
                 if(fetch_one($pdo,'SELECT id FROM '.table($config,'tenants').' WHERE code=?',[$code])) throw new ValidationException('Esiste già una scuola con questo codice.');
                 $existing=fetch_one($pdo,'SELECT id FROM '.table($config,'identities').' WHERE email=?',[$adminEmail]);
+                $lookup=reference_lookup($pdo,$config,$code);
                 $pdo->beginTransaction();
-                execute_sql($pdo,'INSERT INTO '.table($config,'tenants').' (name,code,type,status,is_demo,levels,campuses,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)',[$name,$code,$type,'active',0,$levels,$campuses,now(),now()]);
+                execute_sql($pdo,'INSERT INTO '.table($config,'tenants').' (name,code,type,status,is_demo,levels,campuses,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)',[$name,$code,$type,'active',0,tenant_levels_label($levelCodes),$primaryCampusName,now(),now()]);
                 $tenantId=(int)$pdo->lastInsertId();
+                sync_tenant_levels($pdo,$config,$tenantId,$levelCodes,$lookup?'reference':'manual');
+                $campusCode=campus_code_candidate($pdo,$config,$tenantId,$primaryCampusName,strtoupper(clean_text($_POST['primary_campus_code']??'SEDE',40,'Codice plesso',false)));
+                execute_sql($pdo,'INSERT INTO '.table($config,'campuses').' (tenant_id,code,name,address,city,postal_code,reference_code,province,region,is_primary,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                    [$tenantId,$campusCode,$primaryCampusName,clean_text($_POST['primary_campus_address']??'',255,'Indirizzo plesso',false)?:null,clean_text($_POST['primary_campus_city']??($lookup['municipality']??''),120,'Comune plesso',false)?:null,clean_text($_POST['primary_campus_postal_code']??'',20,'CAP plesso',false)?:null,strtoupper(clean_text($_POST['primary_campus_reference_code']??$code,80,'Codice meccanografico plesso',false))?:null,clean_text($_POST['primary_campus_province']??($lookup['province']??''),160,'Provincia plesso',false)?:null,clean_text($_POST['primary_campus_region']??($lookup['region']??''),160,'Regione plesso',false)?:null,1,'active',now(),now()]);
+                $primaryCampusId=(int)$pdo->lastInsertId();
+                record_history($pdo,$config,$tenantId,'campus',$primaryCampusId,'created_primary',(int)$user['id']);
                 backfill_registry($pdo,$config);
                 if(!empty($_POST['generate_preset'])){
-                    $campusRow=fetch_one($pdo,'SELECT id FROM '.table($config,'campuses').' WHERE tenant_id=? ORDER BY id LIMIT 1',[$tenantId]);
                     $yearRow=fetch_one($pdo,'SELECT id FROM '.table($config,'academic_years').' WHERE tenant_id=? ORDER BY is_current DESC,starts_on DESC LIMIT 1',[$tenantId]);
-                    $trackCode=trim((string)($_POST['study_track_code']??''))?:null;$trackName=null;
-                    foreach(study_tracks() as $track)if($track['code']===$trackCode)$trackName=$track['name'];
-                    apply_school_preset($pdo,$config,$tenantId,(int)($campusRow['id']??0),(int)($yearRow['id']??0),(string)($_POST['level_code']??'primaria'),$type,(array)($_POST['sections']??[]),$trackCode,$trackName,null,true,true,$code);
-                    if($lookup=reference_lookup($pdo,$config,$code))execute_sql($pdo,'UPDATE '.table($config,'campuses').' SET reference_code=?,city=COALESCE(NULLIF(city,\'\'),?),province=?,region=? WHERE tenant_id=?',[$code,$lookup['municipality']??null,$lookup['province']??null,$lookup['region']??null,$tenantId]);
+                    $trackCode=trim((string)($_POST['study_track_code']??''))?:null;$trackName=null;$trackLevel=null;
+                    foreach(study_tracks() as $track)if($track['code']===$trackCode){$trackName=$track['name'];$trackLevel=$track['level_code'];}
+                    foreach($levelCodes as $levelCode){
+                        apply_school_preset($pdo,$config,$tenantId,$primaryCampusId,(int)($yearRow['id']??0),$levelCode,$type,(array)($_POST['sections']??[]),$trackLevel===$levelCode?$trackCode:null,$trackLevel===$levelCode?$trackName:null,null,true,true,$code);
+                    }
                 }
                 [$adminFirst,$adminLast]=split_name($adminName);
                 $personId=ensure_person($pdo,$config,$tenantId,$existing?(int)$existing['id']:null,$adminFirst,$adminLast,'staff',$adminEmail);
@@ -1778,7 +2239,36 @@ function handle_platform_action(PDO $pdo, array $config, array $user): void {
                 audit($pdo,$config,$tenantId,(int)$user['id'],'school_created',$code);
                 $pdo->commit();
                 flash_invite($rawInvite);
-                flash('Scuola creata: '.$name.'. Consegna il link di invito all’amministratore.'); redirect('?page=platform#schools');
+                flash('Scuola creata: '.$name.' · plesso principale: '.$primaryCampusName.'. Puoi aggiungere altri plessi collegati qui sotto e consegnare il link di invito all’amministratore.'); redirect('?page=platform&view=schools#school-'.$tenantId);
+            case 'check_app_update': $st=app_update_check($pdo,$config,(int)$user['id']); flash(!empty($st['available'])?'È disponibile Jisshi '.$st['available_version'].'.':'Jisshi è aggiornato. Ultimo controllo registrato.'); redirect('?page=platform&view=system');
+            case 'snooze_app_update': $st=app_update_status($pdo,$config); $st['snoozed_until']=date('Y-m-d H:i:s',time()+7*86400); setting($pdo,$config,'app_update_status',json_encode($st,JSON_UNESCAPED_UNICODE)); audit($pdo,$config,null,(int)$user['id'],'app_update_snoozed','7_days'); flash('Avviso aggiornamento rimandato di 7 giorni.'); redirect('?page=platform');
+            case 'set_reference_update_mode':
+                $mode=in_array($_POST['reference_update_mode']??'',['off','notify','auto'],true)?$_POST['reference_update_mode']:'notify';
+                setting($pdo,$config,'reference_update_mode',$mode);
+                audit($pdo,$config,null,(int)$user['id'],'reference_update_mode',$mode);
+                flash('Modalità aggiornamento riferimenti ministeriali salvata.');redirect('?page=platform&view=references');
+            case 'check_reference_updates':
+                $result=reference_check_updates($pdo,$config,(int)$user['id'],false);
+                flash('Controllo riferimenti completato: '.$result['available'].' aggiornamenti disponibili, '.$result['applied'].' applicati'.($result['errors']?', '.count($result['errors']).' errori':'').'.');
+                redirect('?page=platform&view=references');
+            case 'update_reference':
+                $datasetCode=strtoupper(clean_text($_POST['dataset_code']??'',80,'Dataset'));
+                $meta=reference_stage_update($pdo,$config,$datasetCode,(int)$user['id']);
+                if(reference_update_mode($pdo,$config)==='auto'){
+                    $applied=reference_apply_staged($pdo,$config,$datasetCode,(int)$user['id']);
+                    flash('Riferimento aggiornato: '.$applied['name'].' '.$applied['version'].' · '.$applied['entries'].' voci.');
+                }else{
+                    flash('Anteprima pronta: '.$meta['name'].' '.$meta['version'].' · '.$meta['diff']['entries'].' voci, '.$meta['diff']['new'].' nuove, '.$meta['diff']['changed'].' modificate, '.$meta['diff']['removed'].' rimosse. Seleziona Applica anteprima per completare.');
+                }
+                redirect('?page=platform&view=references');
+            case 'apply_reference_update':
+                $datasetCode=strtoupper(clean_text($_POST['dataset_code']??'',80,'Dataset'));
+                $applied=reference_apply_staged($pdo,$config,$datasetCode,(int)$user['id']);
+                flash('Riferimento aggiornato: '.$applied['name'].' '.$applied['version'].' · '.$applied['entries'].' voci.');redirect('?page=platform&view=references');
+            case 'rollback_reference':
+                $datasetCode=strtoupper(clean_text($_POST['dataset_code']??'',80,'Dataset'));
+                $previous=reference_rollback($pdo,$config,$datasetCode,(int)$user['id']);
+                flash('Rollback completato: '.$datasetCode.' '.$previous['version'].'.');redirect('?page=platform&view=references');
             case 'import_reference':
                 if(empty($_FILES['reference_file']['tmp_name'])||!is_uploaded_file($_FILES['reference_file']['tmp_name'])||($_FILES['reference_file']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK)throw new ValidationException('File di riferimento non ricevuto.');
                 if((int)($_FILES['reference_file']['size']??0)>20*1024*1024)throw new ValidationException('File di riferimento troppo grande: massimo 20 MB.');
@@ -1836,7 +2326,7 @@ function handle_platform_action(PDO $pdo, array $config, array $user): void {
                 $pdo->commit();
                 audit($pdo,$config,null,(int)$user['id'],'reference_imported',$sourceCode.':'.$version.':'.$imported);
                 flash('Snapshot importato: '.$imported.' voci, SHA-256 '.substr($checksum,0,16).'…');
-                redirect('?page=platform#references');
+                redirect('?page=platform&view=references');
             case 'update_school':
                 $tenantId=(int)($_POST['tenant_id']??0);
                 $tenant=fetch_one($pdo,'SELECT * FROM '.table($config,'tenants').' WHERE id=?',[$tenantId]);
@@ -1844,35 +2334,75 @@ function handle_platform_action(PDO $pdo, array $config, array $user): void {
                 $name=clean_text($_POST['name']??'',190,'Nome scuola');
                 $type=(string)($_POST['type']??'statale');
                 if(!in_array($type,['statale','paritaria','privata'],true)) throw new ValidationException('Tipologia scuola non valida.');
-                $levels=clean_text($_POST['levels']??'',500,'Ordini di scuola',false);
-                $campuses=clean_text($_POST['campuses']??'',500,'Plessi',false);
+                $levelCodes=selected_level_codes($_POST['level_codes']??($_POST['levels']??[]));
+                if(!$levelCodes)throw new ValidationException('Seleziona almeno un percorso presente nell’istituto.');
                 $status=(string)$tenant['status'];
                 $statusAction=(string)($_POST['status_action']??'');
                 if($statusAction==='suspend')$status='suspended';
                 elseif($statusAction==='activate')$status='active';
                 elseif($statusAction==='archive')$status='archived';
                 elseif($statusAction!=='') throw new ValidationException('Azione stato non valida.');
-                execute_sql($pdo,'UPDATE '.table($config,'tenants').' SET name=?,type=?,levels=?,campuses=?,status=?,updated_at=? WHERE id=?',[$name,$type,$levels,$campuses,$status,now(),$tenantId]);
+                $pdo->beginTransaction();
+                execute_sql($pdo,'UPDATE '.table($config,'tenants').' SET name=?,type=?,status=?,updated_at=? WHERE id=?',[$name,$type,$status,now(),$tenantId]);
+                sync_tenant_levels($pdo,$config,$tenantId,$levelCodes,'manual');
                 audit($pdo,$config,$tenantId,(int)$user['id'],'school_updated',tenant_status_label($status));
-                flash('Scuola aggiornata: '.$name.' · '.tenant_status_label($status).'.'); redirect('?page=platform#schools');
+                $pdo->commit();
+                flash('Scuola aggiornata: '.$name.' · '.tenant_status_label($status).'.'); redirect('?page=platform&view=schools#school-'.$tenantId);
+            case 'create_tenant_campus':
+                $tenantId=(int)($_POST['tenant_id']??0);
+                if(!fetch_one($pdo,'SELECT id FROM '.table($config,'tenants').' WHERE id=?',[$tenantId]))throw new ValidationException('Scuola non trovata.');
+                $campusName=clean_text($_POST['name']??'',190,'Nome plesso');
+                $existingCampuses=fetch_all($pdo,'SELECT id FROM '.table($config,'campuses').' WHERE tenant_id=?',[$tenantId]);
+                $makePrimary=!empty($_POST['is_primary'])||!$existingCampuses;
+                $campusCode=campus_code_candidate($pdo,$config,$tenantId,$campusName,strtoupper(clean_text($_POST['code']??'',40,'Codice plesso',false)));
+                $pdo->beginTransaction();
+                execute_sql($pdo,'INSERT INTO '.table($config,'campuses').' (tenant_id,code,name,address,city,postal_code,reference_code,is_primary,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+                    [$tenantId,$campusCode,$campusName,clean_text($_POST['address']??'',255,'Indirizzo',false)?:null,clean_text($_POST['city']??'',120,'Comune',false)?:null,clean_text($_POST['postal_code']??'',20,'CAP',false)?:null,strtoupper(clean_text($_POST['reference_code']??'',80,'Codice meccanografico plesso',false))?:null,0,'active',now(),now()]);
+                $campusId=(int)$pdo->lastInsertId();
+                if($makePrimary)set_primary_campus($pdo,$config,$tenantId,$campusId,(int)$user['id']);
+                record_history($pdo,$config,$tenantId,'campus',$campusId,$makePrimary?'created_primary':'created',(int)$user['id']);
+                audit($pdo,$config,$tenantId,(int)$user['id'],'campus_created',(string)$campusId);
+                $pdo->commit();
+                flash($makePrimary?'Plesso principale creato e collegato.':'Plesso collegato creato.');redirect('?page=platform&view=schools#school-'.$tenantId);
+            case 'set_tenant_primary_campus':
+                $tenantId=(int)($_POST['tenant_id']??0);$campusId=(int)($_POST['campus_id']??0);
+                $pdo->beginTransaction();set_primary_campus($pdo,$config,$tenantId,$campusId,(int)$user['id']);$pdo->commit();
+                flash('Plesso principale aggiornato.');redirect('?page=platform&view=schools#school-'.$tenantId);
             case 'install_demo':
                 $created=seed_demo($pdo,$config);
                 audit($pdo,$config,null,(int)$user['id'],'demo_installed',$created?'create':'reactivated');
-                flash($created?'Scuola demo installata con dati inventati.':'Scuola demo già presente e riattivata.'); redirect('?page=platform#demo');
+                flash($created?'Scuola demo installata con dati inventati.':'Scuola demo già presente e riattivata.'); redirect('?page=platform&view=demo');
             case 'remove_demo':
                 if(trim((string)($_POST['confirm']??''))!=='ELIMINA DEMO') throw new ValidationException('Scrivi ELIMINA DEMO per confermare.');
                 $removed=remove_demo($pdo,$config);
                 audit($pdo,$config,null,(int)$user['id'],'demo_removed',(string)$removed);
-                flash($removed?'Demo rimossa. Le scuole reali non sono state toccate.':'Nessuna demo da rimuovere.'); redirect('?page=platform#demo');
+                flash($removed?'Demo rimossa. Le scuole reali non sono state toccate.':'Nessuna demo da rimuovere.'); redirect('?page=platform&view=demo');
             case 'run_maintenance':
                 $result=process_jobs($pdo,$config,50,20);
                 audit($pdo,$config,null,(int)$user['id'],'maintenance_run',(string)$result['processed']);
-                flash('Manutenzione completata: '.$result['processed'].' lavori elaborati.'); redirect('?page=platform#system');
+                flash('Manutenzione completata: '.$result['processed'].' lavori elaborati.'); redirect('?page=platform&view=system');
             case 'set_cron_mode':
                 $mode=in_array($_POST['cron_mode']??'', ['none','cronjob','hosting'], true)?$_POST['cron_mode']:'none';
                 setting($pdo,$config,'cron_mode',$mode);
                 audit($pdo,$config,null,(int)$user['id'],'cron_mode_updated',$mode);
-                flash('Modalità manutenzione aggiornata.'); redirect('?page=platform#system');
+                flash('Modalità manutenzione aggiornata.'); redirect('?page=platform&view=system');
+            case 'preview_tenant_backup':
+                $tenantId=(int)($_POST['tenant_id']??0); if(!fetch_one($pdo,'SELECT id FROM '.table($config,'tenants').' WHERE id=?',[$tenantId]))throw new ValidationException('Scuola non trovata.');
+                if(($_FILES['backup']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK)throw new ValidationException('Carica un file backup tenant.');
+                if((int)($_FILES['backup']['size']??0)>25*1024*1024)throw new ValidationException('Backup tenant troppo grande: massimo 25 MB.');
+                try{$raw=json_decode((string)file_get_contents($_FILES['backup']['tmp_name']),true,512,JSON_THROW_ON_ERROR);}catch(JsonException){throw new ValidationException('Backup tenant non valido.');}
+                $payload=validate_tenant_backup(tenant_backup_decrypt($raw,(string)($_POST['passphrase']??'')));
+                $dir=JISSHI_ROOT.'/jisshi-storage/backup-staging';if(!is_dir($dir))mkdir($dir,0770,true);@file_put_contents($dir.'/.htaccess',"Require all denied\nDeny from all\n");
+                $token=bin2hex(random_bytes(16));file_put_contents($dir.'/'.$token.'.json',json_encode($payload,JSON_UNESCAPED_UNICODE),LOCK_EX);@chmod($dir.'/'.$token.'.json',0600);
+                $_SESSION['tenant_backup_preview']=['token'=>$token,'tenant_id'=>$tenantId,'manifest'=>['version'=>$payload['version']??'','created_at'=>$payload['created_at']??'','tenant'=>$payload['tenant']??[],'counts'=>$payload['counts']??[],'checksum'=>$payload['checksum']??'']];
+                audit($pdo,$config,$tenantId,(int)$user['id'],'tenant_backup_preview','');flash('Anteprima backup tenant pronta: verifica contenuto e conferma forte.');redirect('?page=platform&view=system');
+            case 'confirm_tenant_backup':
+                $preview=$_SESSION['tenant_backup_preview']??null;if(!$preview)throw new ValidationException('Nessuna anteprima backup tenant attiva.');
+                if(trim((string)($_POST['confirm_text']??''))!=='RIPRISTINA TENANT')throw new ValidationException('Scrivi RIPRISTINA TENANT per confermare.');
+                $file=JISSHI_ROOT.'/jisshi-storage/backup-staging/'.preg_replace('/[^a-f0-9]/','',(string)$preview['token']).'.json';
+                $payload=json_decode((string)@file_get_contents($file),true);if(!is_array($payload))throw new ValidationException('Anteprima backup non più disponibile.');
+                $rollback=restore_tenant_backup($pdo,$config,$payload,(int)$preview['tenant_id'],(int)$user['id']);@unlink($file);unset($_SESSION['tenant_backup_preview']);
+                flash('Backup tenant ripristinato in isolamento. Snapshot pre-ripristino: '.$rollback);redirect('?page=platform&view=schools#school-'.(int)$preview['tenant_id']);
             case 'restore_backup':
                 if(empty($_POST['confirm'])) throw new ValidationException('Conferma di ripristino mancante.');
                 if(empty($_FILES['backup']['tmp_name'])||!is_uploaded_file($_FILES['backup']['tmp_name'])||($_FILES['backup']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK) throw new ValidationException('File backup non ricevuto.');
@@ -1883,7 +2413,7 @@ function handle_platform_action(PDO $pdo, array $config, array $user): void {
                 restore_backup($pdo,$config,$data['tables']);
                 create_schema($pdo,$config);
                 audit($pdo,$config,null,(int)$user['id'],'backup_restored','');
-                flash('Backup completo ripristinato.'); redirect('?page=platform#system');
+                flash('Backup completo ripristinato.'); redirect('?page=platform&view=system');
             default:
                 throw new ValidationException('Azione piattaforma non riconosciuta.');
         }
@@ -1902,11 +2432,12 @@ function admin_page(PDO $pdo, array $config, array $user, array $context): strin
     $view=(string)($_GET['view']??'overview');
     if(!in_array($view,['overview','imports','quality','audit'],true))$view='overview';
     $body=page_header($context,'Gestione scuola','Importazioni, qualità dati, esportazioni e audit').invite_flash_html();
-    $body.='<div class="grid"><article class="tile"><small>Scuola</small><strong class="text-value">'.h($context['tenant_name']).'</strong><p>'.h($context['tenant_code']).'</p></article>'
+    $body.='<div class="grid" data-area="overview"><article class="tile"><small>Scuola</small><strong class="text-value">'.h($context['tenant_name']).'</strong><p>'.h($context['tenant_code']).'</p></article>'
         .'<article class="tile"><small>Ruolo</small><strong class="text-value">'.h(role_label($context['role'])).'</strong><p>Permessi limitati a questa scuola.</p></article>'
         .'<article class="tile"><small>Versione</small><strong>'.JISSHI_VERSION.'</strong><p>Backup completo e sistema: solo superadmin.</p></article></div>';
     if(can_manage($context))$body.=tabs_html('admin',$view,['overview'=>'Panoramica','imports'=>'Importazioni','quality'=>'Qualità dati','audit'=>'Registro attività']);
     if(!can_manage($context)) return $body;
+    if($view==='overview'&&$context['role']==='admin')$body.='<section class="section"><h2>Backup della scuola</h2><p>Scarica un backup selettivo di questa sola scuola, con manifest e checksum. Il ripristino tenant è riservato al superadmin dopo anteprima e conferma forte.</p><form method="post" action="?route=tenant_backup_export" class="inline-form">'.csrf_field().'<input type="hidden" name="tenant_id" value="'.$tenant.'"><label>Passphrase cifratura facoltativa<input type="password" name="passphrase" autocomplete="new-password" placeholder="Almeno 12 caratteri"></label><button class="btn secondary">Scarica backup scuola</button></form></section>';
     if($view==='imports'){
         $preview=$_SESSION['import_preview']??null;
         $body.='<section class="section"><h2>Importazione CSV studenti</h2><p class="muted">Intestazioni supportate: <code>nome;cognome;classe;data_nascita;codice;email</code>. Separatore punto e virgola o virgola. Prima della conferma viene mostrata un’anteprima con errori e duplicati; nessuna scrittura avviene durante la verifica.</p>'
@@ -1932,10 +2463,10 @@ function admin_page(PDO $pdo, array $config, array $user, array $context): strin
     }
     if($view==='quality'){
         $counts=registry_counts($pdo,$config,$tenant);
-        $labels=['students_without_class'=>'Studenti senza classe','students_without_guardian'=>'Studenti senza tutore attivo','pending_invites'=>'Inviti in attesa','expired_invites'=>'Inviti scaduti','possible_duplicates'=>'Gruppi di possibili duplicati','empty_classes'=>'Classi vuote','classes_without_teachers'=>'Classi senza docenti assegnati'];
+        $labels=['missing_levels'=>'Percorsi istituto non configurati','missing_primary_campus'=>'Plesso principale mancante','students_without_class'=>'Studenti senza classe','students_without_guardian'=>'Studenti senza tutore attivo','pending_invites'=>'Inviti in attesa','expired_invites'=>'Inviti scaduti','possible_duplicates'=>'Gruppi di possibili duplicati','empty_classes'=>'Classi vuote','classes_without_teachers'=>'Classi senza docenti assegnati'];
         $body.='<section class="section"><h2>Qualità dati</h2><div class="table-wrap"><table><thead><tr><th scope="col">Controllo</th><th scope="col">Elementi</th><th scope="col">Azione</th></tr></thead><tbody>';
         foreach($labels as $key=>$label){
-            $href=$key==='students_without_class'?'?page=people&view=students&quality=without_class':($key==='students_without_guardian'?'?page=people&view=students&quality=without_guardian':($key==='empty_classes'||$key==='classes_without_teachers'?'?page=classes':'?page=people&view=access'));
+            $href=$key==='missing_primary_campus'?'?page=classes&view=campuses':($key==='missing_levels'?'?page=classes&view=config':($key==='students_without_class'?'?page=people&view=students&quality=without_class':($key==='students_without_guardian'?'?page=people&view=students&quality=without_guardian':($key==='empty_classes'||$key==='classes_without_teachers'?'?page=classes':'?page=people&view=access'))));
             $body.='<tr><td>'.h($label).'</td><td><strong>'.$counts[$key].'</strong></td><td><a class="btn secondary" href="'.$href.'">Apri elenco</a></td></tr>';
         }
         $dups=fetch_all($pdo,'SELECT search_name,birth_date,COUNT(*) c FROM '.table($config,'people').' WHERE tenant_id=? AND status=\'active\' GROUP BY search_name,birth_date HAVING COUNT(*)>1 ORDER BY c DESC LIMIT 50',[$tenant]);
@@ -1970,20 +2501,11 @@ function handle_action(PDO $pdo, array $config, array $user, array $context): vo
     try {
         switch($action){
             case 'logout': $_SESSION=[]; if(ini_get('session.use_cookies')){ $cp=session_get_cookie_params(); setcookie(session_name(),'',time()-42000,$cp['path'],$cp['domain'],$cp['secure'],$cp['httponly']); } session_destroy(); redirect('?page=login');
-            case 'switch_context':
-                $id=(int)($_POST['membership_id']??0);
-                if($id===0 && is_superadmin($pdo,$config,(int)$user['id'])){
-                    $_SESSION['context_mode']='platform'; unset($_SESSION['membership_id']);
-                    session_regenerate_id(true); rotate_csrf(); redirect('?page=platform');
-                }
-                $allowed=false; foreach(memberships($pdo,$config,(int)$user['id']) as $m) if((int)$m['id']===$id && ($m['tenant_status']??'active')==='active'){$_SESSION['membership_id']=$id;$_SESSION['context_mode']='tenant';$allowed=true;}
-                if(!$allowed) throw new ValidationException('Scuola o ruolo non disponibile per il tuo account.');
-                session_regenerate_id(true); rotate_csrf();
-                redirect('?page=dashboard');
+            case 'switch_context': $ok=switch_context_value($pdo,$config,$user,is_superadmin($pdo,$config,(int)$user['id'])); if(!$ok) throw new ValidationException('Scuola o ruolo non disponibile per il tuo account.'); session_regenerate_id(true); rotate_csrf(); redirect(!empty($_SESSION['platform_tenant_id'])?'?page=platform&view=schools#school-'.(int)$_SESSION['platform_tenant_id']:((($_SESSION['context_mode']??'')==='platform')?'?page=platform':'?page=dashboard'));
             case 'apply_school_preset':
                 require_manage($context);
                 $campusId=(int)($_POST['campus_id']??0);$yearId=(int)($_POST['academic_year_id']??0);
-                if(!$campusId){$r=fetch_one($pdo,'SELECT id FROM '.table($config,'campuses').' WHERE tenant_id=? AND status=\'active\' ORDER BY id LIMIT 1',[$tenant]);$campusId=(int)($r['id']??0);}
+                if(!$campusId){$r=fetch_one($pdo,'SELECT id FROM '.table($config,'campuses').' WHERE tenant_id=? AND status=\'active\' ORDER BY is_primary DESC,id LIMIT 1',[$tenant]);$campusId=(int)($r['id']??0);}
                 if(!$yearId){$r=fetch_one($pdo,'SELECT id FROM '.table($config,'academic_years').' WHERE tenant_id=? ORDER BY is_current DESC,starts_on DESC LIMIT 1',[$tenant]);$yearId=(int)($r['id']??0);}
                 require_campus_scope($context,$campusId);
                 $trackCode=trim((string)($_POST['study_track_code']??''))?:null;$trackName=null;
@@ -1992,24 +2514,49 @@ function handle_action(PDO $pdo, array $config, array $user, array $context): vo
                 audit($pdo,$config,$tenant,(int)$user['id'],'school_preset_applied',(string)($_POST['level_code']??''));
                 flash('Configurazione applicata: '.$result['classes_created'].' classi create, '.$result['classes_existing'].' già presenti, '.$result['subjects_created'].' materie create.');
                 redirect('?page=classes&view=config');
+            case 'set_primary_campus':
+                require_admin($context);
+                $campusId=(int)($_POST['campus_id']??0);require_campus_scope($context,$campusId);
+                $pdo->beginTransaction();set_primary_campus($pdo,$config,$tenant,$campusId,(int)$user['id']);$pdo->commit();
+                flash('Plesso principale aggiornato.');redirect('?page=classes&view=campuses');
             case 'create_campus': case 'update_campus':
                 require_manage($context);
-                $code=strtoupper(clean_text($_POST['code']??'',40,'Codice plesso'));
                 $name=clean_text($_POST['name']??'',190,'Nome plesso');
+                $existingCampuses=fetch_all($pdo,'SELECT * FROM '.table($config,'campuses').' WHERE tenant_id=? ORDER BY is_primary DESC,id',[$tenant]);
+                $currentPrimary=primary_campus($pdo,$config,$tenant);
+                $requestedPrimary=!empty($_POST['is_primary']);
                 if($action==='create_campus'){
-                    if(fetch_one($pdo,'SELECT id FROM '.table($config,'campuses').' WHERE tenant_id=? AND code=?',[$tenant,$code]))throw new ValidationException('Codice plesso già presente.');
-                    execute_sql($pdo,'INSERT INTO '.table($config,'campuses').' (tenant_id,code,name,address,city,postal_code,phone,email,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-                        [$tenant,$code,$name,clean_text($_POST['address']??'',255,'Indirizzo',false)?:null,clean_text($_POST['city']??'',120,'Città',false)?:null,clean_text($_POST['postal_code']??'',20,'CAP',false)?:null,clean_text($_POST['phone']??'',60,'Telefono',false)?:null,trim((string)($_POST['email']??''))?valid_email((string)$_POST['email']):null,'active',now(),now()]);
-                    $id=(int)$pdo->lastInsertId();record_history($pdo,$config,$tenant,'campus',$id,'created',(int)$user['id']);
-                    flash('Plesso creato.');
+                    $code=campus_code_candidate($pdo,$config,$tenant,$name,strtoupper(clean_text($_POST['code']??'',40,'Codice plesso',false)));
+                    $makePrimary=$requestedPrimary||!$existingCampuses;
+                    if($makePrimary && $currentPrimary && $context['role']!=='admin')throw new ValidationException('Solo l’amministratore scuola può cambiare il plesso principale.');
+                    $pdo->beginTransaction();
+                    execute_sql($pdo,'INSERT INTO '.table($config,'campuses').' (tenant_id,code,name,address,city,postal_code,phone,email,reference_code,province,region,is_primary,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                        [$tenant,$code,$name,clean_text($_POST['address']??'',255,'Indirizzo',false)?:null,clean_text($_POST['city']??'',120,'Comune',false)?:null,clean_text($_POST['postal_code']??'',20,'CAP',false)?:null,clean_text($_POST['phone']??'',60,'Telefono',false)?:null,trim((string)($_POST['email']??''))?valid_email((string)$_POST['email']):null,strtoupper(clean_text($_POST['reference_code']??'',80,'Codice meccanografico plesso',false))?:null,clean_text($_POST['province']??'',160,'Provincia',false)?:null,clean_text($_POST['region']??'',160,'Regione',false)?:null,0,'active',now(),now()]);
+                    $id=(int)$pdo->lastInsertId();
+                    if($makePrimary)set_primary_campus($pdo,$config,$tenant,$id,(int)$user['id']);
+                    record_history($pdo,$config,$tenant,'campus',$id,$makePrimary?'created_primary':'created',(int)$user['id']);
+                    audit($pdo,$config,$tenant,(int)$user['id'],'campus_saved',(string)$id);$pdo->commit();
+                    flash($makePrimary?'Plesso principale creato e collegato.':'Plesso collegato creato.');
                 } else {
                     $id=(int)($_POST['campus_id']??0);require_campus_scope($context,$id);
+                    $existing=fetch_one($pdo,'SELECT * FROM '.table($config,'campuses').' WHERE id=? AND tenant_id=?',[$id,$tenant]);
+                    if(!$existing)throw new ValidationException('Plesso non trovato.');
+                    $code=strtoupper(clean_text($_POST['code']??'',40,'Codice plesso'));
+                    if(fetch_one($pdo,'SELECT id FROM '.table($config,'campuses').' WHERE tenant_id=? AND code=? AND id<>?',[$tenant,$code,$id]))throw new ValidationException('Codice plesso già presente.');
                     $status=in_array($_POST['status']??'',['active','suspended','archived'],true)?$_POST['status']:'active';
-                    execute_sql($pdo,'UPDATE '.table($config,'campuses').' SET code=?,name=?,address=?,city=?,status=?,updated_at=? WHERE id=? AND tenant_id=?',
-                        [$code,$name,clean_text($_POST['address']??'',255,'Indirizzo',false)?:null,clean_text($_POST['city']??'',120,'Città',false)?:null,$status,now(),$id,$tenant]);
-                    record_history($pdo,$config,$tenant,'campus',$id,'updated',(int)$user['id'],$status);flash('Plesso aggiornato.');
+                    $wasPrimary=!empty($existing['is_primary']);
+                    if($requestedPrimary && !$wasPrimary && $context['role']!=='admin')throw new ValidationException('Solo l’amministratore scuola può cambiare il plesso principale.');
+                    if(!$requestedPrimary && $wasPrimary && count($existingCampuses)>1 && $status!=='archived')throw new ValidationException('Designa prima un altro plesso come principale.');
+                    $pdo->beginTransaction();
+                    execute_sql($pdo,'UPDATE '.table($config,'campuses').' SET code=?,name=?,address=?,city=?,postal_code=?,phone=?,email=?,reference_code=?,province=?,region=?,status=?,updated_at=? WHERE id=? AND tenant_id=?',
+                        [$code,$name,clean_text($_POST['address']??'',255,'Indirizzo',false)?:null,clean_text($_POST['city']??'',120,'Comune',false)?:null,clean_text($_POST['postal_code']??'',20,'CAP',false)?:null,clean_text($_POST['phone']??'',60,'Telefono',false)?:null,trim((string)($_POST['email']??''))?valid_email((string)$_POST['email']):null,strtoupper(clean_text($_POST['reference_code']??'',80,'Codice meccanografico plesso',false))?:null,clean_text($_POST['province']??'',160,'Provincia',false)?:null,clean_text($_POST['region']??'',160,'Regione',false)?:null,$status,now(),$id,$tenant]);
+                    if($requestedPrimary)set_primary_campus($pdo,$config,$tenant,$id,(int)$user['id']);
+                    elseif($wasPrimary && $status==='archived')ensure_primary_campus($pdo,$config,$tenant);
+                    record_history($pdo,$config,$tenant,'campus',$id,'updated',(int)$user['id'],$status);
+                    audit($pdo,$config,$tenant,(int)$user['id'],'campus_saved',(string)$id);$pdo->commit();
+                    flash('Plesso aggiornato.');
                 }
-                audit($pdo,$config,$tenant,(int)$user['id'],'campus_saved',(string)$id);redirect('?page=classes&view=campuses');
+                redirect('?page=classes&view=campuses');
             case 'create_year': case 'update_year':
                 require_manage($context);
                 if($action==='create_year'){
@@ -2032,7 +2579,7 @@ function handle_action(PDO $pdo, array $config, array $user, array $context): vo
                 require_manage($context);
                 $name=clean_text($_POST['name']??'',80,'Nome classe');
                 $campusId=(int)($_POST['campus_id']??0);$yearId=(int)($_POST['academic_year_id']??0);
-                if(!$campusId){$r=fetch_one($pdo,'SELECT id FROM '.table($config,'campuses').' WHERE tenant_id=? AND status=\'active\' ORDER BY id LIMIT 1',[$tenant]);$campusId=(int)($r['id']??0);}
+                if(!$campusId){$r=fetch_one($pdo,'SELECT id FROM '.table($config,'campuses').' WHERE tenant_id=? AND status=\'active\' ORDER BY is_primary DESC,id LIMIT 1',[$tenant]);$campusId=(int)($r['id']??0);}
                 if(!$yearId){$r=fetch_one($pdo,'SELECT id FROM '.table($config,'academic_years').' WHERE tenant_id=? ORDER BY is_current DESC,starts_on DESC LIMIT 1',[$tenant]);$yearId=(int)($r['id']??0);}
                 if($campusId && !fetch_one($pdo,'SELECT id FROM '.table($config,'campuses').' WHERE id=? AND tenant_id=?',[$campusId,$tenant]))throw new ValidationException('Plesso non trovato.');
                 if($yearId && !fetch_one($pdo,'SELECT id FROM '.table($config,'academic_years').' WHERE id=? AND tenant_id=?',[$yearId,$tenant]))throw new ValidationException('Anno scolastico non trovato.');
@@ -2325,6 +2872,46 @@ function handle_action(PDO $pdo, array $config, array $user, array $context): vo
                 execute_sql($pdo,'INSERT INTO '.table($config,'grades').' (tenant_id,student_id,subject_id,teacher_id,grade_date,value,description,published) VALUES (?,?,?,?,?,?,?,?)',
                     [$tenant,(int)$student['id'],$subjectId,(int)$user['id'],$gradeDate,clean_text($_POST['value']??'',20,'Valutazione'),clean_text($_POST['description']??'',255,'Descrizione',false),empty($_POST['published'])?0:1]);
                 flash('Valutazione registrata.'); redirect('?page=grades');
+            case 'create_assessment_period':
+                require_manage($context);
+                $starts=valid_date((string)($_POST['starts_on']??''),'Inizio periodo');$ends=valid_date((string)($_POST['ends_on']??''),'Fine periodo');
+                if($ends<$starts)throw new ValidationException('La fine del periodo deve seguire l’inizio.');
+                $year=fetch_one($pdo,'SELECT id FROM '.table($config,'academic_years').' WHERE tenant_id=? ORDER BY is_current DESC,starts_on DESC LIMIT 1',[$tenant]);
+                execute_sql($pdo,'INSERT INTO '.table($config,'assessment_periods').' (tenant_id,academic_year_id,name,period_type,starts_on,ends_on,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)',[$tenant,(int)($year['id']??0),clean_text($_POST['name']??'',120,'Nome periodo'),in_array($_POST['period_type']??'',['quadrimestre','trimestre','finale','intermedio'],true)?$_POST['period_type']:'quadrimestre',$starts,$ends,'open',now(),now()]);
+                audit($pdo,$config,$tenant,(int)$user['id'],'assessment_period_created',(string)($_POST['name']??''));flash('Periodo di valutazione creato.');redirect('?page=grades&view=scrutini');
+            case 'generate_report_cards':
+                require_manage($context);
+                $period=fetch_one($pdo,'SELECT * FROM '.table($config,'assessment_periods').' WHERE id=? AND tenant_id=?',[(int)($_POST['period_id']??0),$tenant]);
+                $class=fetch_one($pdo,'SELECT * FROM '.table($config,'classes').' WHERE id=? AND tenant_id=?',[(int)($_POST['class_id']??0),$tenant]);
+                if(!$period||!$class)throw new ValidationException('Periodo o classe non trovati in questa scuola.');
+                $students=fetch_all($pdo,'SELECT id FROM '.table($config,'students').' WHERE tenant_id=? AND class_id=? AND status="active"',[$tenant,(int)$class['id']]);
+                $subjects=fetch_all($pdo,'SELECT id FROM '.table($config,'subjects').' WHERE tenant_id=? AND status="active"',[$tenant]);
+                $pdo->beginTransaction();try{
+                foreach($students as $st){
+                    execute_sql($pdo,'INSERT IGNORE INTO '.table($config,'report_cards').' (tenant_id,period_id,class_id,student_id,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)',[$tenant,(int)$period['id'],(int)$class['id'],(int)$st['id'],'draft',now(),now()]);
+                    $card=fetch_one($pdo,'SELECT id FROM '.table($config,'report_cards').' WHERE tenant_id=? AND period_id=? AND student_id=?',[$tenant,(int)$period['id'],(int)$st['id']]);
+                    $abs=(int)(fetch_one($pdo,'SELECT COUNT(*) c FROM '.table($config,'attendance').' a JOIN '.table($config,'lessons').' l ON l.id=a.lesson_id AND l.tenant_id=a.tenant_id WHERE a.tenant_id=? AND a.student_id=? AND a.status="absent" AND l.lesson_date BETWEEN ? AND ?',[$tenant,(int)$st['id'],$period['starts_on'],$period['ends_on']])['c']??0);
+                    execute_sql($pdo,'UPDATE '.table($config,'report_cards').' SET absences=?,updated_at=? WHERE id=? AND tenant_id=?',[$abs,now(),(int)$card['id'],$tenant]);
+                    foreach($subjects as $sub){
+                        $vals=array_column(fetch_all($pdo,'SELECT value FROM '.table($config,'grades').' WHERE tenant_id=? AND student_id=? AND subject_id=? AND published=1 AND grade_date BETWEEN ? AND ?',[$tenant,(int)$st['id'],(int)$sub['id'],$period['starts_on'],$period['ends_on']]),'value');
+                        $nums=[];foreach($vals as $v){$n=str_replace(',','.',trim((string)$v));if(is_numeric($n))$nums[]=(float)$n;}
+                        $proposal=$nums?number_format(array_sum($nums)/count($nums),2,',',''):($vals?end($vals):null);
+                        execute_sql($pdo,'INSERT INTO '.table($config,'report_card_items').' (tenant_id,report_card_id,subject_id,proposed_value,created_at,updated_at) VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE proposed_value=VALUES(proposed_value),updated_at=VALUES(updated_at)',[$tenant,(int)$card['id'],(int)$sub['id'],$proposal,now(),now()]);
+                    }
+                }$pdo->commit();}catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
+                audit($pdo,$config,$tenant,(int)$user['id'],'report_cards_generated',(string)$class['name']);flash('Bozze pagelle generate per '.count($students).' studenti.');redirect('?page=grades&view=scrutini');
+            case 'save_report_card':
+                require_teacher_or_manage($context);
+                $card=fetch_one($pdo,'SELECT * FROM '.table($config,'report_cards').' WHERE id=? AND tenant_id=?',[(int)($_POST['report_card_id']??0),$tenant]);
+                if(!$card)throw new ValidationException('Pagella non trovata in questa scuola.');
+                if(is_teacher($context)&&!fetch_one($pdo,'SELECT id FROM '.table($config,'assignments').' WHERE tenant_id=? AND identity_id=? AND class_id=?',[$tenant,(int)$user['id'],(int)$card['class_id']]))throw new ValidationException('Non sei assegnato a questa classe.');
+                $status=in_array($_POST['report_action']??'',['draft','approved','published'],true)?$_POST['report_action']:'draft';
+                if($status==='published'&&!can_manage($context))throw new ValidationException('La pubblicazione richiede segreteria o amministratore scuola.');
+                $pdo->beginTransaction();try{
+                foreach((array)($_POST['final_value']??[]) as $itemId=>$value)execute_sql($pdo,'UPDATE '.table($config,'report_card_items').' SET final_value=?,competency=?,updated_at=? WHERE id=? AND tenant_id=? AND report_card_id=?',[clean_text($value,40,'Valutazione finale',false),clean_text($_POST['competency'][$itemId]??'',1000,'Competenze',false),now(),(int)$itemId,$tenant,(int)$card['id']]);
+                execute_sql($pdo,'UPDATE '.table($config,'report_cards').' SET status=?,outcome=?,behavior=?,absences=?,general_judgment=?,published_at=?,approved_by=?,updated_at=? WHERE id=? AND tenant_id=?',[$status,clean_text($_POST['outcome']??'',60,'Esito',false),clean_text($_POST['behavior']??'',80,'Comportamento',false),max(0,(int)($_POST['absences']??0)),clean_text($_POST['general_judgment']??'',5000,'Giudizio globale',false),$status==='published'?now():$card['published_at'],$status!=='draft'?(int)$user['id']:$card['approved_by'],now(),(int)$card['id'],$tenant]);
+                $pdo->commit();}catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}
+                audit($pdo,$config,$tenant,(int)$user['id'],'report_card_'.$status,(string)$card['id']);flash($status==='published'?'Pagella pubblicata a studente e famiglia.':($status==='approved'?'Pagella approvata.':'Bozza pagella salvata.'));redirect('?page=grades&view=scrutini');
             case 'create_communication':
                 require_teacher_or_manage($context);
                 $commClassId=empty($_POST['class_id'])?null:(int)$_POST['class_id'];
@@ -2423,7 +3010,7 @@ function handle_action(PDO $pdo, array $config, array $user, array $context): vo
                 if(!is_array($preview)||(int)($preview['tenant_id']??0)!==$tenant)throw new ValidationException('Anteprima importazione non disponibile. Carica nuovamente il file.');
                 if(empty($_POST['confirm']))throw new ValidationException('Conferma necessaria.');
                 $createClasses=!empty($_POST['create_classes']);$duplicateMode=(string)($_POST['duplicate_mode']??'skip');
-                $campus=fetch_one($pdo,'SELECT id FROM '.table($config,'campuses').' WHERE tenant_id=? AND status=\'active\' ORDER BY id LIMIT 1',[$tenant]);
+                $campus=fetch_one($pdo,'SELECT id FROM '.table($config,'campuses').' WHERE tenant_id=? AND status=\'active\' ORDER BY is_primary DESC,id LIMIT 1',[$tenant]);
                 $year=fetch_one($pdo,'SELECT id,starts_on FROM '.table($config,'academic_years').' WHERE tenant_id=? ORDER BY is_current DESC,starts_on DESC LIMIT 1',[$tenant]);
                 $created=0;$updated=0;$skipped=0;$errors=0;
                 $pdo->beginTransaction();
@@ -2481,13 +3068,14 @@ function handle_action(PDO $pdo, array $config, array $user, array $context): vo
 }
 
 function backup_tables(): array {
-    return ['settings','identities','platform_roles','tenants','campuses','academic_years','people','memberships','classes','subjects','students','guardians','assignments','enrollments','invitations','entity_history','school_profiles','reference_sources','reference_entries','lessons','attendance','grades','communications','communication_reads','justifications','colloqui_slots','colloqui_bookings','jobs','audit'];
+    return ['settings','identities','platform_roles','tenants','tenant_levels','campuses','academic_years','people','memberships','classes','subjects','students','guardians','assignments','enrollments','invitations','entity_history','school_profiles','reference_sources','reference_entries','lessons','attendance','grades','assessment_periods','report_cards','report_card_items','communications','communication_reads','justifications','colloqui_slots','colloqui_bookings','jobs','audit'];
 }
 function backup_columns(): array {
     return [
         'settings'=>['k','v'], 'identities'=>['id','email','password_hash','name','status','is_demo','created_at','updated_at'], 'platform_roles'=>['identity_id','role','created_at'],
         'tenants'=>['id','name','code','type','status','is_demo','levels','campuses','created_at','updated_at'],
-        'campuses'=>['id','tenant_id','code','name','address','city','postal_code','phone','email','reference_code','municipality_code','province','region','status','created_at','updated_at'],
+        'tenant_levels'=>['tenant_id','level_code','source','status','created_at','updated_at'],
+        'campuses'=>['id','tenant_id','code','name','address','city','postal_code','phone','email','reference_code','municipality_code','province','region','is_primary','status','created_at','updated_at'],
         'academic_years'=>['id','tenant_id','label','starts_on','ends_on','status','is_current','created_at','updated_at'],
         'people'=>['id','tenant_id','identity_id','first_name','last_name','birth_date','birth_place','fiscal_code_hash','email','phone','address','city','postal_code','person_type','status','search_name','created_at','updated_at'],
         'memberships'=>['id','identity_id','tenant_id','campus_id','role','label','status','valid_from','valid_to','created_at','updated_at'],
@@ -2505,6 +3093,9 @@ function backup_columns(): array {
         'lessons'=>['id','tenant_id','class_id','subject_id','teacher_id','lesson_date','starts_at','ends_at','topic','homework','notes','signed_at'],
         'attendance'=>['id','tenant_id','lesson_id','student_id','status','note'],
         'grades'=>['id','tenant_id','student_id','subject_id','teacher_id','grade_date','value','description','published'],
+        'assessment_periods'=>['id','tenant_id','academic_year_id','name','period_type','starts_on','ends_on','status','created_at','updated_at'],
+        'report_cards'=>['id','tenant_id','period_id','class_id','student_id','status','outcome','general_judgment','behavior','absences','published_at','approved_by','created_at','updated_at'],
+        'report_card_items'=>['id','tenant_id','report_card_id','subject_id','proposed_value','final_value','competency','notes','created_at','updated_at'],
         'communications'=>['id','tenant_id','class_id','author_id','title','body','created_at'],
         'communication_reads'=>['communication_id','identity_id','read_at'],
         'justifications'=>['id','tenant_id','student_id','guardian_id','date_from','date_to','reason','status','created_at'],
@@ -2514,6 +3105,81 @@ function backup_columns(): array {
         'audit'=>['id','tenant_id','identity_id','action','details','created_at'],
     ];
 }
+function tenant_backup_tables(): array { return ['tenants','tenant_levels','campuses','academic_years','people','memberships','classes','subjects','students','guardians','assignments','enrollments','invitations','entity_history','school_profiles','lessons','attendance','grades','assessment_periods','report_cards','report_card_items','communications','communication_reads','justifications','colloqui_slots','colloqui_bookings','audit']; }
+function tenant_backup_data(PDO $pdo,array $config,int $tenantId): array {
+    $tenant=fetch_one($pdo,'SELECT * FROM '.table($config,'tenants').' WHERE id=?',[$tenantId]); if(!$tenant)throw new ValidationException('Scuola non trovata.');
+    $tables=[];$counts=[];
+    foreach(tenant_backup_tables() as $name){
+        if($name==='tenants')$rows=[$tenant];
+        elseif($name==='communication_reads')$rows=fetch_all($pdo,'SELECT r.* FROM '.table($config,'communication_reads').' r JOIN '.table($config,'communications').' c ON c.id=r.communication_id WHERE c.tenant_id=?',[$tenantId]);
+        else $rows=fetch_all($pdo,'SELECT * FROM '.table($config,$name).' WHERE tenant_id=?',[$tenantId]);
+        $allowed=backup_columns()[$name]??[];$rows=array_map(fn($r)=>array_intersect_key($r,array_flip($allowed)),$rows);
+        $tables[$name]=$rows;$counts[$name]=count($rows);
+    }
+    $identityIds=[];foreach(['memberships','people','students','guardians','assignments','lessons','grades','communications','colloqui_slots'] as $name)foreach($tables[$name]??[] as $r)foreach(['identity_id','teacher_id','author_id'] as $col)if(!empty($r[$col]))$identityIds[(int)$r[$col]]=true;
+    $identities=[];foreach(array_keys($identityIds) as $id){$row=fetch_one($pdo,'SELECT id,email,name,status,is_demo,created_at,updated_at FROM '.table($config,'identities').' WHERE id=?',[$id]);if($row)$identities[]=$row;}
+    $tables['identities']=$identities;$counts['identities']=count($identities);
+    $payload=['app'=>'jisshi','scope'=>'tenant','version'=>JISSHI_VERSION,'created_at'=>now(),'tenant'=>['id'=>$tenantId,'name'=>$tenant['name'],'code'=>$tenant['code'],'type'=>$tenant['type'],'status'=>$tenant['status'],'is_demo'=>(int)$tenant['is_demo']],'counts'=>$counts,'tables'=>$tables];
+    $payload['checksum']=hash('sha256',json_encode($tables,JSON_UNESCAPED_UNICODE));
+    return $payload;
+}
+function tenant_backup_encrypt(array $payload,string $passphrase): array {
+    if(strlen($passphrase)<12)throw new ValidationException('La passphrase di backup deve avere almeno 12 caratteri.');
+    $salt=random_bytes(16);$iv=random_bytes(12);$key=hash_pbkdf2('sha256',$passphrase,$salt,210000,32,true);$tag='';
+    $cipher=openssl_encrypt(json_encode($payload,JSON_UNESCAPED_UNICODE),'aes-256-gcm',$key,OPENSSL_RAW_DATA,$iv,$tag);
+    if($cipher===false)throw new ValidationException('Cifratura backup non riuscita.');
+    return ['app'=>'jisshi','scope'=>'tenant','encrypted'=>true,'version'=>JISSHI_VERSION,'created_at'=>now(),'tenant'=>$payload['tenant'],'counts'=>$payload['counts'],'checksum'=>$payload['checksum'],'kdf'=>'pbkdf2-sha256-210000','salt'=>base64_encode($salt),'iv'=>base64_encode($iv),'tag'=>base64_encode($tag),'ciphertext'=>base64_encode($cipher)];
+}
+function tenant_backup_decrypt(array $data,string $passphrase): array {
+    if(empty($data['encrypted']))return $data;
+    $key=hash_pbkdf2('sha256',$passphrase,base64_decode((string)$data['salt']),210000,32,true);
+    $plain=openssl_decrypt(base64_decode((string)$data['ciphertext']),'aes-256-gcm',$key,OPENSSL_RAW_DATA,base64_decode((string)$data['iv']),base64_decode((string)$data['tag']));
+    $payload=$plain===false?null:json_decode($plain,true); if(!is_array($payload))throw new ValidationException('Passphrase errata o backup cifrato non valido.'); return $payload;
+}
+function validate_tenant_backup(array $data): array {
+    if(($data['app']??'')!=='jisshi'||($data['scope']??'')!=='tenant'||empty($data['tables'])||!is_array($data['tables']))throw new ValidationException('Backup tenant non valido.');
+    if(!hash_equals((string)($data['checksum']??''),hash('sha256',json_encode($data['tables'],JSON_UNESCAPED_UNICODE))))throw new ValidationException('Checksum backup tenant non valido.');
+    $allowed=backup_columns();$total=0;
+    foreach($data['tables'] as $name=>$rows){if(!in_array($name,array_merge(tenant_backup_tables(),['identities']),true)||!is_array($rows))throw new ValidationException('Backup tenant non valido.');$total+=count($rows);if($total>100000)throw new ValidationException('Backup tenant troppo grande.');
+      foreach($rows as $row){if(!is_array($row))throw new ValidationException('Backup tenant non valido.');foreach($row as $col=>$v)if(!in_array($col,$allowed[$name]??[],true)||!(is_scalar($v)||$v===null))throw new ValidationException('Backup tenant non valido.');}}
+    return $data;
+}
+function restore_tenant_backup(PDO $pdo,array $config,array $data,int $targetTenantId,int $actorId): string {
+    $data=validate_tenant_backup($data);$target=fetch_one($pdo,'SELECT * FROM '.table($config,'tenants').' WHERE id=?',[$targetTenantId]);if(!$target)throw new ValidationException('Scuola di destinazione non trovata.');
+    $dir=JISSHI_ROOT.'/jisshi-storage/backup-rollback';if(!is_dir($dir))mkdir($dir,0770,true);@file_put_contents($dir.'/.htaccess',"Require all denied\nDeny from all\n");
+    $rollbackFile=$dir.'/tenant-'.$targetTenantId.'-'.date('Ymd-His').'-'.bin2hex(random_bytes(3)).'.json';
+    file_put_contents($rollbackFile,json_encode(tenant_backup_data($pdo,$config,$targetTenantId),JSON_UNESCAPED_UNICODE),LOCK_EX);@chmod($rollbackFile,0600);
+    $tables=$data['tables'];$maps=[];
+    $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
+    try{$pdo->beginTransaction();
+      // Identità: riuso per email, altrimenti account invitato senza password nota.
+      foreach($tables['identities']??[] as $row){$existing=fetch_one($pdo,'SELECT id FROM '.table($config,'identities').' WHERE email=?',[$row['email']]);
+        if($existing)$maps['identities'][(int)$row['id']]=(int)$existing['id'];
+        else{execute_sql($pdo,'INSERT INTO '.table($config,'identities').' (email,password_hash,name,status,is_demo,created_at,updated_at) VALUES (?,?,?,?,?,?,?)',[$row['email'],password_hash(bin2hex(random_bytes(24)),PASSWORD_DEFAULT),$row['name'],'invited',(int)($row['is_demo']??0),now(),now()]);$maps['identities'][(int)$row['id']]=(int)$pdo->lastInsertId();}}
+      foreach(array_reverse(tenant_backup_tables()) as $name){
+        if($name==='tenants')continue;
+        if($name==='communication_reads')execute_sql($pdo,'DELETE r FROM '.table($config,'communication_reads').' r JOIN '.table($config,'communications').' c ON c.id=r.communication_id WHERE c.tenant_id=?',[$targetTenantId]);
+        else execute_sql($pdo,'DELETE FROM '.table($config,$name).' WHERE tenant_id=?',[$targetTenantId]);
+      }
+      $columnTable=['campus_id'=>'campuses','academic_year_id'=>'academic_years','person_id'=>'people','coordinator_person_id'=>'people','class_id'=>'classes','previous_class_id'=>'classes','subject_id'=>'subjects','student_id'=>'students','guardian_id'=>'guardians','lesson_id'=>'lessons','period_id'=>'assessment_periods','report_card_id'=>'report_cards','communication_id'=>'communications','slot_id'=>'colloqui_slots','identity_id'=>'identities','teacher_id'=>'identities','author_id'=>'identities','approved_by'=>'identities','created_by'=>'identities','actor_id'=>'identities'];
+      foreach(tenant_backup_tables() as $name){
+        if($name==='tenants'){ $row=$tables['tenants'][0]??[]; execute_sql($pdo,'UPDATE '.table($config,'tenants').' SET name=?,type=?,status=?,is_demo=?,levels=?,campuses=?,updated_at=? WHERE id=?',[$row['name']??$target['name'],$row['type']??$target['type'],$row['status']??$target['status'],(int)($row['is_demo']??$target['is_demo']),$row['levels']??null,$row['campuses']??null,now(),$targetTenantId]); continue; }
+        foreach($tables[$name]??[] as $row){
+          $oldId=isset($row['id'])?(int)$row['id']:null;
+          foreach($row as $col=>$value){if($col==='tenant_id')$row[$col]=$targetTenantId;elseif(isset($columnTable[$col])&&$value!==null&&(int)$value!==0)$row[$col]=$maps[$columnTable[$col]][(int)$value]??$value;}
+          if($name==='entity_history'&&!empty($row['entity_id'])){/* entity_id generico: preservato */ }
+          if($oldId!==null){$collision=fetch_one($pdo,'SELECT id FROM '.table($config,$name).' WHERE id=?',[$oldId]);if($collision)unset($row['id']);}
+          $cols=array_keys($row);execute_sql($pdo,'INSERT INTO '.table($config,$name).' (`'.implode('`,`',$cols).'`) VALUES ('.implode(',',array_fill(0,count($cols),'?')).')',array_values($row));
+          if($oldId!==null)$maps[$name][$oldId]=isset($row['id'])?$oldId:(int)$pdo->lastInsertId();
+        }
+      }
+      audit($pdo,$config,$targetTenantId,$actorId,'tenant_backup_restored','rollback:'.basename($rollbackFile));
+      $pdo->commit();
+    }catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();throw $e;}finally{$pdo->exec('SET FOREIGN_KEY_CHECKS=1');}
+    create_schema($pdo,$config);backfill_registry($pdo,$config);
+    return basename($rollbackFile);
+}
+
 function restore_backup(PDO $pdo,array $config,array $tables): void {
     $allowed=backup_columns(); $total=0;
     foreach($tables as $name=>$rows){
@@ -2635,7 +3301,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'&&($_POST['action']??'')==='login'){
         session_regenerate_id(true); rotate_csrf();
         $_SESSION['identity_id']=(int)$identity['id'];
         $_SESSION['authenticated_at']=time(); $_SESSION['last_activity']=time();
-        unset($_SESSION['membership_id']);
+        unset($_SESSION['membership_id'],$_SESSION['platform_tenant_id']);
         $superadmin=is_superadmin($pdo,$config,(int)$identity['id']);
         $_SESSION['context_mode']=$superadmin?'platform':'tenant';
         audit($pdo,$config,null,(int)$identity['id'],'login','');
@@ -2661,12 +3327,23 @@ if($platformMode) $_SESSION['context_mode']='platform';
 
 opportunistic_maintenance($pdo,$config);
 
+if($route==='tenant_backup_export'){
+    if(($_SERVER['REQUEST_METHOD']??'GET')!=='POST'){http_response_code(405);header('Allow: POST');exit('Metodo non consentito.');}
+    require_csrf();$tenantId=(int)($_POST['tenant_id']??0);
+    $allowed=$superadmin||($context&&(int)$context['tenant_id']===$tenantId&&$context['role']==='admin');
+    if(!$allowed){http_response_code(403);exit('Backup tenant non autorizzato.');}
+    $payload=tenant_backup_data($pdo,$config,$tenantId);$pass=(string)($_POST['passphrase']??'');
+    if($pass!=='')$payload=tenant_backup_encrypt($payload,$pass);
+    audit($pdo,$config,$tenantId,(int)$user['id'],'tenant_backup_exported',$pass!==''?'encrypted':'plain');
+    header('Content-Type: application/json; charset=utf-8');header('Content-Disposition: attachment; filename="jisshi-tenant-'.$tenantId.'-backup-'.date('Ymd-His').'.json"');
+    echo json_encode($payload,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE);exit;
+}
 if($route==='backup'){
     require_superadmin($pdo,$config,$user);
     if(($_SERVER['REQUEST_METHOD']??'GET')!=='POST'){http_response_code(405);header('Allow: POST');exit('Metodo non consentito.');}
     require_csrf(); audit($pdo,$config,null,(int)$user['id'],'backup_downloaded','');
     $tables=[];
-    foreach(backup_tables() as $name)$tables[$name]=fetch_all($pdo,'SELECT * FROM '.table($config,$name));
+    foreach(backup_tables() as $name){$rows=fetch_all($pdo,'SELECT * FROM '.table($config,$name));$allowed=backup_columns()[$name]??[];$tables[$name]=array_map(fn($r)=>array_intersect_key($r,array_flip($allowed)),$rows);}
     header('Content-Type: application/json; charset=utf-8');
     header('Content-Disposition: attachment; filename="jisshi-backup-'.date('Ymd-His').'.json"');
     echo json_encode(['app'=>'jisshi','version'=>JISSHI_VERSION,'created_at'=>now(),'tables'=>$tables],JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE);
@@ -2688,7 +3365,7 @@ if($route==='export_students'){
 
 if($_SERVER['REQUEST_METHOD']==='POST'){
     $postedAction=(string)($_POST['action']??'');
-    $platformActions=['create_school','update_school','install_demo','remove_demo','run_maintenance','set_cron_mode','restore_backup','import_reference'];
+    $platformActions=['create_school','update_school','create_tenant_campus','set_tenant_primary_campus','check_app_update','snooze_app_update','set_reference_update_mode','check_reference_updates','update_reference','apply_reference_update','rollback_reference','install_demo','remove_demo','run_maintenance','set_cron_mode','preview_tenant_backup','confirm_tenant_backup','restore_backup','import_reference'];
     if(in_array($postedAction,$platformActions,true) || $platformMode){
         handle_platform_action($pdo,$config,$user);
     }
@@ -2701,7 +3378,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
 }
 
 if($platformMode){
-    layout('Piattaforma',platform_page($pdo,$config,$user),$user,$memberships,null,true,true);
+    layout('Piattaforma',platform_page($pdo,$config,$user),$user,$memberships,null,true,true,platform_tenants($pdo,$config));
     exit;
 }
 if(!$context){
@@ -2723,4 +3400,4 @@ $body=match($page){
     default=>dashboard_page($pdo,$config,$user,$context),
 };
 $pageTitles=['dashboard'=>'Oggi','classes'=>'Classi e plessi','people'=>'Anagrafiche','lessons'=>'Registro elettronico','grades'=>'Valutazioni','communications'=>'Comunicazioni','colloqui'=>'Colloqui','admin'=>'Gestione scuola'];
-layout($pageTitles[$page]??'Oggi',$body,$user,$memberships,$context,false,$superadmin);
+layout($pageTitles[$page]??'Oggi',$body,$user,$memberships,$context,false,$superadmin,$superadmin?platform_tenants($pdo,$config):[]);

@@ -2,6 +2,22 @@
 
 Tutte le modifiche rilevanti di Jisshi sono documentate qui e nelle release GitHub.
 
+## 0.3.0
+
+### Percorsi, plessi e riferimenti ministeriali
+
+- percorsi presenti nell’istituto selezionabili in modo multiplo con menu accessibile a checkbox/chips e salvataggio strutturato;
+- plessi come entità collegate: prima sede creata con la scuola, flag di plesso principale univoco, cambio controllato con audit/storico e creazione guidata se assente;
+- sezioni selezionabili A–Z con anteprima classi anno × sezione e prevenzione duplicati; sezioni speciali/numeriche gestibili come eccezione;
+- riferimenti ministeriali precompilati dal Portale unico dei dati della scuola: modalità solo avviso/automatica/disattivata, controllo periodico con o senza cron, download HTTPS da host ufficiali, staging, verifica licenza/schema/checksum, anteprima differenze, applicazione atomica e rollback;
+- migrazione idempotente dai campi testuali percorsi/plessi, compatibilità demo, backup/ripristino e import/export;
+- selettore contesto superadmin con piattaforma, tutte le scuole reali e demo distinte per stato; selezione scuola reale in gestione piattaforma senza accesso automatico ai dati didattici;
+- controlli di modulo omologati per altezza, padding, tipografia, focus, stati disabilitati/errore e target touch; tema scuro di sistema;
+- controllo giornaliero nuova versione Jisshi da GitHub ufficiale con banner superadmin, note di rilascio, impatto, backup/rollback, aggiorna ora e ricorda più tardi;
+- scrutini e pagelle: periodi di valutazione, generazione bozze per classe da valutazioni pubblicate e assenze, proposte per materia, competenze, esito, comportamento, giudizio globale, approvazione e pubblicazione controllata;
+- backup completo piattaforma e backup selettivo per singola scuola con manifest, conteggi, checksum, cifratura opzionale AES-256-GCM, anteprima, conferma forte, mapping relazioni, snapshot pre-ripristino e isolamento degli altri tenant;
+- librerie locali mantenute alle versioni stabili supportate Bootstrap 5.3.9 e Bootstrap Icons 1.13.2.
+
 ## 0.2.0
 
 ### Anagrafiche, relazioni e configurazione
