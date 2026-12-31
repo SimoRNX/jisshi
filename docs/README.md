@@ -17,6 +17,7 @@
 - [Architettura generale](architecture/overview.md)
 - [Installazione su hosting condiviso](architecture/shared-hosting.md)
 - [Decisioni architetturali](architecture/decisions.md)
+- [Migrazione a Laravel](architecture/laravel-migration.md)
 - [Modello dati](architecture/data-model.md)
 
 ## Design, sicurezza e operazioni

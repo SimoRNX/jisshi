@@ -39,3 +39,7 @@ gli amministratori della piattaforma non leggono ordinariamente dati didattici. 
 ## ADR-010 — Dati sintetici in sviluppo
 
 sviluppo, demo e test usano solo dati inventati. Dati reali non entrano in repository, ticket, log o ambienti non approvati.
+
+## ADR-011 — Migrazione incrementale a Laravel
+
+Laravel 13 su PHP 8.3 è la direzione architetturale approvata. L'adozione avviene per fasi con pacchetto precompilato, bootstrap `index.php`, preservazione di dati/API/interfaccia/PWA e test di equivalenza. Il runtime corrente resta PHP senza framework finché il cutover non è verificato. Dettaglio: [Migrazione a Laravel](laravel-migration.md).
