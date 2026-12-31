@@ -10,6 +10,7 @@
 - [Ruoli e permessi](product/roles-permissions.md)
 - [Anagrafiche, relazioni e configurazione](product/registry-configuration.md)
 - [Integrazioni esterne](product/integrations.md)
+- [Gestioni scolastiche e matrice normativa operativa](product/modules.md)
 
 ## Architettura
 

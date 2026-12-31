@@ -203,15 +203,15 @@ if (!$db['host']) {
 // --- Pacchetto release + mock GitHub + solo bootstrap index.php ---
 $packageDir = $tmp . '/release';
 mkdir($packageDir, 0770, true);
-[$buildCode, $buildOut] = run_cmd(['php', $root . '/tools/build-release.php', '0.3.1', $packageDir]);
-check($buildCode === 0 && is_file($packageDir . '/jisshi-0.3.1.zip') && is_file($packageDir . '/jisshi-0.3.1.zip.sha256'), 'Builder pacchetto ZIP + SHA-256');
-$packageSha = hash_file('sha256', $packageDir . '/jisshi-0.3.1.zip');
+[$buildCode, $buildOut] = run_cmd(['php', $root . '/tools/build-release.php', '0.4.0', $packageDir]);
+check($buildCode === 0 && is_file($packageDir . '/jisshi-0.4.0.zip') && is_file($packageDir . '/jisshi-0.4.0.zip.sha256'), 'Builder pacchetto ZIP + SHA-256');
+$packageSha = hash_file('sha256', $packageDir . '/jisshi-0.4.0.zip');
 $mockPort = free_port();
 $mockRouter = $tmp . '/mock-github.php';
 file_put_contents($mockRouter, '<?php $path=parse_url($_SERVER["REQUEST_URI"],PHP_URL_PATH); $dir=' . var_export($packageDir, true) . ';'
-    . ' if($path==="/latest"){header("Content-Type: application/json"); echo json_encode(["tag_name"=>"v0.3.1","assets"=>[['
-    . '"name"=>"jisshi-0.3.1.zip","browser_download_url"=>"http://127.0.0.1:' . $mockPort . '/jisshi-0.3.1.zip"],['
-    . '"name"=>"jisshi-0.3.1.zip.sha256","browser_download_url"=>"http://127.0.0.1:' . $mockPort . '/jisshi-0.3.1.zip.sha256"]]]); exit;}'
+    . ' if($path==="/latest"){header("Content-Type: application/json"); echo json_encode(["tag_name"=>"v0.4.0","assets"=>[['
+    . '"name"=>"jisshi-0.4.0.zip","browser_download_url"=>"http://127.0.0.1:' . $mockPort . '/jisshi-0.4.0.zip"],['
+    . '"name"=>"jisshi-0.4.0.zip.sha256","browser_download_url"=>"http://127.0.0.1:' . $mockPort . '/jisshi-0.4.0.zip.sha256"]]]); exit;}'
     . ' $file=$dir.$path; if(is_file($file)){header("Content-Type: application/octet-stream"); readfile($file); exit;} http_response_code(404);');
 start_process(['php', '-S', '127.0.0.1:' . $mockPort, $mockRouter], $tmp . '/mock-github.log');
 check(wait_tcp($mockPort), 'Mock GitHub Releases raggiungibile');
@@ -232,7 +232,7 @@ $jar = fn(string $name): string => $tmp . '/' . $name . '.cookies';
 $bootstrapPage = http('GET', $base, $jar('installer'));
 check($bootstrapPage['status'] === 200 && contains($bootstrapPage['body'], 'Scarica e installa da GitHub'), 'Bootstrap installer raggiungibile');
 $bootstrapHeaders = $bootstrapPage['headers'];
-$badShaUpload = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($bootstrapPage['body']),'action'=>'bootstrap_upload_install','sha256'=>str_repeat('0',64)], [], ['package'=>$packageDir . '/jisshi-0.3.1.zip']);
+$badShaUpload = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($bootstrapPage['body']),'action'=>'bootstrap_upload_install','sha256'=>str_repeat('0',64)], [], ['package'=>$packageDir . '/jisshi-0.4.0.zip']);
 check(contains($badShaUpload['body'], 'Checksum SHA-256 non corrispondente') && !is_file($app . '/app/application.php'), 'Checksum errato rifiutato prima estrazione');
 $traversalZip = $tmp . '/traversal.zip';
 $zip = new ZipArchive(); $zip->open($traversalZip, ZipArchive::CREATE | ZipArchive::OVERWRITE);
@@ -242,7 +242,7 @@ $traversalUpload = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($bootst
 check(contains($traversalUpload['body'], 'percorso non consentito') && !is_file($tmp . '/evil.php'), 'Path traversal nel ZIP rifiutato');
 $bootstrapPage = http('GET', $base, $jar('installer'));
 $packageInstalled = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($bootstrapPage['body']),'action'=>'bootstrap_install']);
-check(contains($packageInstalled['body'], 'Pacchetto Jisshi 0.3.1 installato'), 'Bootstrap scarica pacchetto da mock GitHub');
+check(contains($packageInstalled['body'], 'Pacchetto Jisshi 0.4.0 installato'), 'Bootstrap scarica pacchetto da mock GitHub');
 check(is_file($app . '/app/application.php') && is_file($app . '/public/assets/vendor/bootstrap/css/bootstrap.min.css'), 'Pacchetto estratto con app e asset separati');
 check(is_file($app . '/jisshi-storage/installed-release.json'), 'Manifest installato registrato in storage');
 
@@ -469,7 +469,7 @@ $platformAfterHtml = http('GET', $base . '?page=platform&view=references', $jar(
 check(contains($platformAfterHtml['body'],'pagina HTML invece del dataset'),'Pagina HTML rifiutata con errore specifico');
 
 
-// Anagrafiche 0.3.1: plessi, anni, relazioni, ricerca, duplicati e qualità dati.
+// Anagrafiche 0.4.0: plessi, anni, relazioni, ricerca, duplicati e qualità dati.
 $classesRegistry = http('GET', $base . '?page=classes&view=campuses', $jar('admin'));
 check(contains($classesRegistry['body'], 'Plessi') && contains($classesRegistry['body'], 'Sede'), 'Gestione plessi disponibile');
 $yearsRegistry = http('GET', $base . '?page=classes&view=years', $jar('admin'));
@@ -565,6 +565,33 @@ check(contains($integrations['body'],'Tracciato valido e lavoro mock accodato'),
 $backupFile = $tmp . '/backup.json';
 file_put_contents($backupFile, $backup['body']);
 
+// Moduli gestionali 0.4.0, API e MFA
+$modules=http('GET',$base.'?page=modules&module=segreteria',$jar('admin'));
+check(contains($modules['body'],'Segreteria e fascicoli')&&contains($modules['body'],'Inclusione PEI/PDP/GLO')&&contains($modules['body'],'Protocollo e documenti'),'Area Gestioni con moduli prioritari');
+http('POST',$base.'?page=modules&module=pagamenti',$jar('admin'),['_csrf'=>csrf($modules['body']),'action'=>'create_module_record','module'=>'pagamenti','record_type'=>'retta','title'=>'Retta test pubblicata','status'=>'issued','visibility'=>'published','amount'=>'120.50','reference_code'=>'RET-001']);
+$modules=http('GET',$base.'?page=modules&module=pagamenti',$jar('admin'));
+check(contains($modules['body'],'Retta test pubblicata')&&contains($modules['body'],'120,50'),'Record pagamenti creato con importo');
+$parentPeople=http('GET',$base.'?page=people',$jar('parent'));preg_match_all('/<option value="(membership:[0-9]+)"[^>]*>([^<]+)<\/option>/',$parentPeople['body'],$popts,PREG_SET_ORDER);foreach($popts as $o)if(contains($o[2],'Aurora'))http('POST',$base,$jar('parent'),['_csrf'=>csrf($parentPeople['body']),'action'=>'switch_context','context'=>$o[1]]);
+$parentModules=http('GET',$base.'?page=modules&module=pagamenti',$jar('parent'));
+check(contains($parentModules['body'],'Retta test pubblicata'),'Famiglia vede record pubblicato');
+$parentInclusion=http('GET',$base.'?page=modules&module=inclusione',$jar('parent'));
+check(!contains($parentInclusion['body'],'Crea record'),'Famiglia non gestisce inclusione riservata');
+$report=http('GET',$base.'?page=modules&module=report',$jar('admin'));
+http('POST',$base.'?page=modules&module=report',$jar('admin'),['_csrf'=>csrf($report['body']),'action'=>'create_api_token','name'=>'Test']);
+$report=http('GET',$base.'?page=modules&module=report',$jar('admin'));
+preg_match('/mostrato di nuovo: ([a-f0-9]{64})/',$report['body'],$tm);
+$api=http('GET',$base.'?route=api_modules',null,[],['Authorization: Bearer '.($tm[1]??'')]);
+check($api['status']===200&&contains($api['body'],'Retta test pubblicata'),'API sola lettura con token tenant');
+$security=http('GET',$base.'?page=security',$jar('admin'));
+http('POST',$base.'?page=security',$jar('admin'),['_csrf'=>csrf($security['body']),'action'=>'setup_mfa']);
+$security=http('GET',$base.'?page=security',$jar('admin'));
+preg_match('/Segreto TOTP[^<]*<code>([A-Z2-7]{32})<\/code>/',$security['body'],$sm);
+$secret=$sm[1]??'';$key='';$buffer=0;$bits=0;foreach(str_split($secret) as $c){$buffer=($buffer<<5)|strpos('ABCDEFGHIJKLMNOPQRSTUVWXYZ234567',$c);$bits+=5;if($bits>=8){$bits-=8;$key.=chr(($buffer>>$bits)&255);}}
+$hash=hash_hmac('sha1',pack('J',intdiv(time(),30)),$key,true);$off=ord($hash[19])&15;$code=str_pad((string)((((ord($hash[$off])&127)<<24)|((ord($hash[$off+1])&255)<<16)|((ord($hash[$off+2])&255)<<8)|(ord($hash[$off+3])&255))%1000000),6,'0',STR_PAD_LEFT);
+http('POST',$base.'?page=security',$jar('admin'),['_csrf'=>csrf($security['body']),'action'=>'enable_mfa','mfa_code'=>$code]);
+$security=http('GET',$base.'?page=security',$jar('admin'));
+check(contains($security['body'],'MFA attiva'),'MFA TOTP attivata con segreto cifrato');
+
 $csvFile = $tmp . '/students.csv';
 file_put_contents($csvFile, "nome;cognome;classe\n=Formula;Test;2ª B\nImportato;Studente;2ª B\n");
 $adminPage = http('GET', $base . '?page=admin&view=imports', $jar('admin'));
@@ -615,10 +642,10 @@ $configBefore = file_get_contents($app . '/jisshi-config.php');
 $asset = http('GET', 'http://127.0.0.1:' . $webPort . '/public/assets/css/jisshi.css');
 check($asset['status'] === 200 && contains($asset['body'], 'Bootstrap 5'), 'Asset UI locali serviti separatamente');
 $platform = http('GET', $base . '?page=platform', $jar('installer'));
-$update = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($platform['body']),'action'=>'bootstrap_upload_update','sha256'=>$packageSha], [], ['package'=>$packageDir . '/jisshi-0.3.1.zip']);
-check(contains($update['body'], 'Pacchetto Jisshi 0.3.1 installato'), 'Superadmin aggiorna con ZIP manuale verificato');
+$update = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($platform['body']),'action'=>'bootstrap_upload_update','sha256'=>$packageSha], [], ['package'=>$packageDir . '/jisshi-0.4.0.zip']);
+check(contains($update['body'], 'Pacchetto Jisshi 0.4.0 installato'), 'Superadmin aggiorna con ZIP manuale verificato');
 check(is_file($app . '/public/assets/css/jisshi.css') && is_file($app . '/public/assets/vendor/bootstrap/css/bootstrap.min.css') && is_file($app . '/public/assets/vendor/bootstrap-icons/bootstrap-icons.svg'), 'Asset interfaccia presenti dopo aggiornamento');
-$cssAfterUpdate = http('GET', preg_replace('#/index\.php$#', '', $base) . '/public/assets/css/jisshi.css?v=0.3.1', $jar('installer'));
+$cssAfterUpdate = http('GET', preg_replace('#/index\.php$#', '', $base) . '/public/assets/css/jisshi.css?v=0.4.0', $jar('installer'));
 check($cssAfterUpdate['status'] === 200 && contains($cssAfterUpdate['headers'], 'text/css'), 'CSS locale servito dopo aggiornamento');
 check(file_get_contents($app . '/jisshi-config.php') === $configBefore && file_get_contents($app . '/jisshi-storage/sentinel.txt') === 'preservami', 'Aggiornamento preserva config e storage');
 check((int)$q("SELECT COUNT(*) c FROM `{$prefix}tenants` WHERE code='TEST000001'")['c'] === 1, 'Aggiornamento preserva database/scuole');
@@ -630,7 +657,7 @@ $rollback = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($platform['bod
 check(contains($rollback['body'], 'installato') && is_file($app . '/app/application.php') && file_get_contents($app . '/jisshi-storage/sentinel.txt') === 'preservami', 'Rollback file superadmin preserva storage');
 $platform = http('GET', $base . '?page=platform', $jar('installer'));
 $resume = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($platform['body']),'action'=>'bootstrap_resume']);
-check(contains($resume['body'], 'Pacchetto Jisshi 0.3.1 installato'), 'Aggiornamento riprendibile da staging');
+check(contains($resume['body'], 'Pacchetto Jisshi 0.4.0 installato'), 'Aggiornamento riprendibile da staging');
 
 // Migrazione schema precedente -> pacchetto senza perdita dati.
 $oldPrefix = 'old_' . bin2hex(random_bytes(3)) . '_';
@@ -667,7 +694,7 @@ $legacyLogin = http('POST', $oldBase, $jar('oldadmin'), ['_csrf'=>csrf($legacyPa
 check($legacyLogin['status'] === 302, 'Login legacy bootstrap riuscito');
 $legacyBootstrap = http('GET', $oldBase . '?bootstrap=1', $jar('oldadmin'));
 $legacyInstall = http('POST', $oldBase, $jar('oldadmin'), ['_csrf'=>csrf($legacyBootstrap['body']),'action'=>'bootstrap_install']);
-check(contains($legacyInstall['body'], 'Pacchetto Jisshi 0.3.1 installato') && is_file($oldApp . '/app/application.php'), 'Bootstrap installa pacchetto su installazione precedente in un unico file');
+check(contains($legacyInstall['body'], 'Pacchetto Jisshi 0.4.0 installato') && is_file($oldApp . '/app/application.php'), 'Bootstrap installa pacchetto su installazione precedente in un unico file');
 $oldLogin = login($oldBase, $jar('oldadmin-fresh'), 'vecchio-admin@test.local', 'VecchioAdmin2026!');
 check($oldLogin['status'] === 302 && contains($oldLogin['headers'], 'page=platform'), 'Migrazione promuove amministratore schema precedente a superadmin');
 $oldPlatform = http('GET', $oldBase . '?page=platform', $jar('oldadmin'));

@@ -8,7 +8,7 @@ declare(strict_types=1);
  * funzioni PHP modulari e CSS/JS/Bootstrap sono asset separati in public/.
  */
 
-const JISSHI_VERSION = '0.3.1';
+const JISSHI_VERSION = '0.4.0';
 if (!defined('JISSHI_ROOT')) define('JISSHI_ROOT', __DIR__ . '/..');
 if (!defined('CONFIG_FILE')) define('CONFIG_FILE', JISSHI_ROOT . '/jisshi-config.php');
 
@@ -130,6 +130,9 @@ function schema_sql(array $config): array {
         "CREATE TABLE IF NOT EXISTS {$t('colloqui_bookings')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, slot_id BIGINT UNSIGNED NOT NULL, guardian_id BIGINT UNSIGNED NOT NULL, student_id BIGINT UNSIGNED NOT NULL, UNIQUE KEY uq_booking_slot (tenant_id, slot_id), KEY idx_booking_guardian (guardian_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('jobs')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, type VARCHAR(80) NOT NULL, payload TEXT NULL, run_at DATETIME NOT NULL, status VARCHAR(30) NOT NULL DEFAULT 'pending', attempts INT NOT NULL DEFAULT 0, locked_until DATETIME NULL, last_error TEXT NULL, created_at DATETIME NOT NULL, KEY idx_jobs_due (status, run_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('login_attempts')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, identifier_hash CHAR(64) NOT NULL, ip_hash CHAR(64) NOT NULL, success TINYINT(1) NOT NULL DEFAULT 0, attempted_at DATETIME NOT NULL, KEY idx_login_identifier (identifier_hash, attempted_at), KEY idx_login_ip (ip_hash, attempted_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS {$t('module_records')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, module VARCHAR(60) NOT NULL, record_type VARCHAR(80) NOT NULL, title VARCHAR(220) NOT NULL, status VARCHAR(40) NOT NULL DEFAULT 'draft', visibility VARCHAR(30) NOT NULL DEFAULT 'staff', student_id BIGINT UNSIGNED NULL, class_id BIGINT UNSIGNED NULL, owner_id BIGINT UNSIGNED NULL, due_date DATE NULL, amount_cents BIGINT NULL, reference_code VARCHAR(120) NULL, details TEXT NULL, metadata TEXT NULL, search_name VARCHAR(300) NULL, created_by BIGINT UNSIGNED NULL, created_at DATETIME NOT NULL, updated_at DATETIME NULL, UNIQUE KEY uq_module_tenant_id (tenant_id,id), KEY idx_module_tenant (tenant_id,module,status,due_date), KEY idx_module_student (tenant_id,student_id,module), KEY idx_module_class (tenant_id,class_id,module), KEY idx_module_search (tenant_id,search_name)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS {$t('identity_mfa')} (identity_id BIGINT UNSIGNED PRIMARY KEY, secret_encrypted TEXT NOT NULL, enabled TINYINT(1) NOT NULL DEFAULT 0, created_at DATETIME NOT NULL, updated_at DATETIME NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS {$t('api_tokens')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, name VARCHAR(120) NOT NULL, token_hash CHAR(64) NOT NULL UNIQUE, scopes VARCHAR(255) NOT NULL DEFAULT 'read', status VARCHAR(30) NOT NULL DEFAULT 'active', last_used_at DATETIME NULL, created_by BIGINT UNSIGNED NULL, created_at DATETIME NOT NULL, KEY idx_api_tenant (tenant_id,status)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('audit')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NULL, identity_id BIGINT UNSIGNED NULL, action VARCHAR(120) NOT NULL, details TEXT NULL, created_at DATETIME NOT NULL, KEY idx_audit_tenant (tenant_id, created_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
     ];
 }
@@ -368,7 +371,7 @@ function migrate_schema(PDO $pdo, array $config): void {
         $referenceColumns=[['reference_sources','format','VARCHAR(10) NULL'],['reference_sources','etag','VARCHAR(255) NULL'],['reference_sources','last_modified','VARCHAR(120) NULL'],['reference_sources','record_count','INT NULL'],['reference_entries','municipality_code','VARCHAR(20) NULL'],['reference_entries','address','VARCHAR(255) NULL'],['reference_entries','postal_code','VARCHAR(20) NULL'],['reference_entries','study_track','VARCHAR(190) NULL'],['reference_entries','is_primary_site','TINYINT(1) NOT NULL DEFAULT 0'],['reference_entries','entry_hash','CHAR(64) NULL']];
         foreach($referenceColumns as [$tableName,$column,$definition])if(!column_exists($pdo,$config,$tableName,$column))$pdo->exec('ALTER TABLE '.table($config,$tableName).' ADD COLUMN `'.$column.'` '.$definition);
         foreach([['reference_sources','idx_reference_source_code_status','KEY idx_reference_source_code_status (code,status)'],['reference_entries','idx_reference_parent','KEY idx_reference_parent (source_id,parent_code)'],['reference_entries','idx_reference_level','KEY idx_reference_level (source_id,level_code,school_type)'],['reference_entries','idx_reference_place','KEY idx_reference_place (source_id,region,province,municipality)']] as [$tableName,$index,$definition])if(!index_exists($pdo,$config,$tableName,$index)){try{$pdo->exec('ALTER TABLE '.table($config,$tableName).' ADD '.$definition);}catch(Throwable){}}
-        setting($pdo,$config,'schema_version','4');
+        setting($pdo,$config,'schema_version','5');
         ensure_superadmin($pdo,$config);
         return;
     }
@@ -432,7 +435,7 @@ function migrate_schema(PDO $pdo, array $config): void {
             try{$pdo->exec('ALTER TABLE '.table($config,$tableName).' ADD CONSTRAINT '.$definition);}catch(Throwable){error_log('Jisshi foreign key migration skipped: '.$constraint);}
         }
     }
-    setting($pdo,$config,'schema_version','4');
+    setting($pdo,$config,'schema_version','5');
     ensure_superadmin($pdo,$config);
 }
 
@@ -671,6 +674,8 @@ function layout(string $title, string $body, ?array $user = null, ?array $member
                 'grades' => ['Valutazioni', 'check-circle', '?page=grades'],
                 'communications' => ['Avvisi', 'journal-text', '?page=communications'],
                 'colloqui' => ['Colloqui', 'people', '?page=colloqui'],
+                'modules' => ['Gestioni', 'journal-text', '?page=modules'],
+                'security' => ['Sicurezza', 'shield-check', '?page=security'],
                 'admin' => ['Gestione', 'gear', '?page=admin'],
             ];
         if (!$platform) {
@@ -926,7 +931,7 @@ function login_page(string $error = '', bool $demoEnabled = false): void {
         . ($error ? '<div class="alert error" role="alert">'.h($error).'</div>' : '') . flash_html()
         . '<form method="post" class="auth-form">'.csrf_field().'<input type="hidden" name="action" value="login">'
         . '<label>Email<input name="email" type="email" required autocomplete="email" inputmode="email"></label>'
-        . '<label>Password<input id="login-password" name="password" type="password" required autocomplete="current-password"></label>'
+        .  '<label>Password<input id="login-password" name="password" type="password" required autocomplete="current-password"></label><label>Codice MFA se attivo<input name="mfa_code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}"></label>'
         . '<button class="btn secondary" type="button" data-password-toggle="login-password" aria-pressed="false">Mostra</button>'
         . '<button class="btn primary" type="submit">Accedi</button></form>'
         . ($demoEnabled ? '<div class="demo mt-4"><strong>Account demo — solo dati inventati</strong><br>admin@jisshi.local · docente@jisshi.local<br>genitore@jisshi.local · studente@jisshi.local<br>Password: <code>JisshiDemo2026!</code></div>' : '')
@@ -2298,6 +2303,52 @@ function colloqui_page(PDO $pdo, array $config, array $user, array $context): st
     return $body.'</section>';
 }
 
+function module_definitions(): array { return [
+ 'segreteria'=>['name'=>'Segreteria e fascicoli','types'=>['iscrizione','trasferimento','fascicolo','certificato','nulla_osta'],'statuses'=>['draft','in_review','approved','published','archived'],'roles'=>['admin','secretary'],'note'=>'Workflow con evidenze, scadenze, audit e pubblicazione controllata.'],
+ 'esami'=>['name'=>'Scrutini, esami e certificazioni','types'=>['scrutinio','esame','certificazione','verbale','diploma'],'statuses'=>['draft','in_review','approved','published','archived'],'roles'=>['admin','secretary','teacher'],'note'=>'Verbali, esiti e certificazioni con approvazione collegiale e pubblicazione controllata.'],
+ 'inclusione'=>['name'=>'Inclusione PEI/PDP/GLO','types'=>['pei','pdp','glo','sostegno','osservazione'],'statuses'=>['draft','in_review','approved','archived'],'roles'=>['admin','teacher'],'note'=>'Accesso ristretto, minimizzazione e condivisione solo con soggetti autorizzati.'],
+ 'comunicazioni'=>['name'=>'Comunicazioni avanzate','types'=>['circolare','bacheca','questionario','avviso','presa_visione'],'statuses'=>['draft','scheduled','published','archived'],'roles'=>['admin','secretary','teacher'],'note'=>'Destinatari, presa visione, scadenze e audit.'],
+ 'didattica'=>['name'=>'Didattica digitale','types'=>['materiale','consegna','programmazione','curricolo','quiz'],'statuses'=>['draft','published','closed','archived'],'roles'=>['admin','teacher'],'note'=>'Materiali, consegne e programmazione collegati a classe e materia.'],
+ 'pcto'=>['name'=>'PCTO e orientamento','types'=>['percorso','convenzione','tutor','valutazione','orientamento'],'statuses'=>['draft','active','completed','archived'],'roles'=>['admin','secretary','teacher'],'note'=>'Ore, tutor, convenzioni, sicurezza e valutazione finale.'],
+ 'servizi'=>['name'=>'Servizi scolastici','types'=>['mensa','trasporto','pre_post_scuola','uscita','convitto','borsellino'],'statuses'=>['draft','active','completed','cancelled','archived'],'roles'=>['admin','secretary'],'note'=>'Prenotazioni, presenze, quote e comunicazioni alle famiglie.'],
+ 'pagamenti'=>['name'=>'Pagamenti e rette','types'=>['retta','quota','avviso','ricevuta','rimborso','sollecito'],'statuses'=>['draft','issued','paid','overdue','cancelled','archived'],'roles'=>['admin','secretary'],'note'=>'Pago in Rete/pagoPA predisposto; attivazione solo dopo adesione e verifiche.'],
+ 'protocollo'=>['name'=>'Protocollo e documenti','types'=>['protocollo','pec','firma','conservazione','albo','trasparenza','accesso_civico'],'statuses'=>['draft','registered','sent','archived'],'roles'=>['admin','secretary'],'note'=>'Numerazione, classificazione, retention, firma e conservazione predisposte.'],
+ 'organi'=>['name'=>'Organi collegiali','types'=>['seduta','delibera','verbale','elezione','votazione','ptof'],'statuses'=>['draft','scheduled','approved','published','archived'],'roles'=>['admin','secretary','teacher'],'note'=>'Convocazioni, presenze, delibere, verbali e pubblicazione controllata.'],
+ 'personale'=>['name'=>'Personale','types'=>['presenza','assenza','supplenza','interpello','graduatoria','compenso','sicurezza'],'statuses'=>['draft','in_review','approved','completed','archived'],'roles'=>['admin','secretary'],'note'=>'Dati personali minimizzati, ruoli ristretti e audit.'],
+ 'contabilita'=>['name'=>'Contabilità e inventario','types'=>['bilancio','fattura','acquisto','inventario','magazzino','mandato'],'statuses'=>['draft','in_review','approved','paid','archived'],'roles'=>['admin','secretary'],'note'=>'SdI e conservazione predisposti; controlli contabili e separazione compiti.'],
+ 'report'=>['name'=>'Report e API','types'=>['report','statistica','export','api_token','webhook'],'statuses'=>['draft','active','published','archived'],'roles'=>['admin','secretary'],'note'=>'Report aggregati, export controllati e API con token hashati e scope.'],
+];}
+function can_manage_module(array $context,string $module): bool { $def=module_definitions()[$module]??null;return $def&&in_array($context['role'],$def['roles'],true); }
+function modules_page(PDO $pdo,array $config,array $user,array $context): string {
+ $defs=module_definitions();$module=(string)($_GET['module']??'segreteria');if(!isset($defs[$module]))$module='segreteria';$def=$defs[$module];$tenant=(int)$context['tenant_id'];$can=can_manage_module($context,$module);
+ $tabs=[];foreach($defs as $k=>$d)$tabs[$k]=$d['name'];
+ $body=page_header($context,'Gestioni scolastiche','Area: '.$def['name'].' · '.$context['tenant_name']).tabs_html('modules',$module,$tabs,'module');
+ $body.='<section class="section"><h2>'.h($def['name']).'</h2><p class="muted">'.h($def['note']).' Ogni record è isolato per tenant, ricercabile, auditato ed esportabile; stati e visibilità sono controllati lato server.</p>';
+ if($can){$types='';foreach($def['types'] as $t)$types.='<option value="'.h($t).'">'.h(ucfirst(str_replace('_',' ',$t))).'</option>';$statuses='';foreach($def['statuses'] as $st)$statuses.='<option value="'.h($st).'">'.h($st).'</option>';
+  $body.='<form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="create_module_record"><input type="hidden" name="module" value="'.h($module).'"><label>Tipo<select name="record_type">'.$types.'</select></label><label>Titolo<input name="title" required maxlength="220"></label><label>Stato<select name="status">'.$statuses.'</select></label><label>Visibilità<select name="visibility"><option value="staff">Personale autorizzato</option><option value="published">Pubblicato a studente/famiglia</option><option value="restricted">Riservato</option></select></label><label>Scadenza<input type="date" name="due_date"></label><label>Importo euro<input type="number" step="0.01" min="0" name="amount"></label><label>Riferimento<input name="reference_code" maxlength="120"></label><label>Dettagli<textarea name="details" rows="3"></textarea></label></div><div class="actions"><span class="muted">Non inserire dati sanitari o sensibili non necessari.</span><button class="btn primary">Crea record</button></div></form>';}
+ if($module==='report'&&$can)$body.='<form method="post" class="inline-form mt-4">'.csrf_field().'<input type="hidden" name="action" value="create_api_token"><label>Nome token API<input name="name" value="Reportistica"></label><button class="btn secondary">Crea token API sola lettura</button></form><p class="muted">Endpoint: <code>?route=api_modules</code> con header Authorization Bearer. Export CSV gestioni: <code>?route=export_modules</code>.</p>';
+ $q=trim((string)($_GET['q']??''));$sql='SELECT * FROM '.table($config,'module_records').' WHERE tenant_id=? AND module=?';$params=[$tenant,$module];
+ if(!$can){$sql.=' AND visibility="published" AND status IN ("published","active","approved","completed","issued","paid","registered","sent")';}
+ if($q!==''){$sql.=' AND search_name LIKE ?';$params[]='%'.normalize_search($q).'%';}
+ $rows=fetch_all($pdo,$sql.' ORDER BY COALESCE(due_date,"9999-12-31"),created_at DESC LIMIT 100',$params);
+ $body.='<form method="get" class="inline-form mt-4"><input type="hidden" name="page" value="modules"><input type="hidden" name="module" value="'.h($module).'"><label>Cerca<input name="q" value="'.h($q).'"></label><button class="btn secondary">Cerca</button></form><div class="table-wrap mt-3"><table><thead><tr><th>Tipo</th><th>Titolo</th><th>Stato</th><th>Scadenza</th><th>Importo</th><th>Riferimento</th><th>Azione</th></tr></thead><tbody>';
+ foreach($rows as $r){$opts='';foreach($def['statuses'] as $st)$opts.='<option value="'.h($st).'"'.($r['status']===$st?' selected':'').'>'.h($st).'</option>';
+  $body.='<tr><td>'.h($r['record_type']).'</td><td><strong>'.h($r['title']).'</strong><div class="meta">'.h(mb_substr((string)$r['details'],0,160)).'</div></td><td><span class="pill">'.h($r['status']).'</span></td><td>'.h($r['due_date']??'').'</td><td>'.($r['amount_cents']!==null?number_format(((int)$r['amount_cents'])/100,2,',','.'):'').'</td><td>'.h($r['reference_code']??'').'</td><td>'.($can?'<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="update_module_status"><input type="hidden" name="module" value="'.h($module).'"><input type="hidden" name="record_id" value="'.(int)$r['id'].'"><select name="status">'.$opts.'</select><button class="btn secondary">Aggiorna</button></form>':'').'</td></tr>';}
+ if(!$rows)$body.='<tr><td colspan="7">Nessun record presente in questa area.</td></tr>';
+ return $body.'</tbody></table></div></section>';
+}
+function totp_code(string $secret,int $time): string { $key='';$alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';$buffer=0;$bits=0;foreach(str_split(strtoupper($secret)) as $c){$pos=strpos($alphabet,$c);if($pos===false)continue;$buffer=($buffer<<5)|$pos;$bits+=5;if($bits>=8){$bits-=8;$key.=chr(($buffer>>$bits)&255);}}$counter=pack('J',intdiv($time,30));$hash=hash_hmac('sha1',$counter,$key,true);$offset=ord($hash[19])&15;$code=((ord($hash[$offset])&127)<<24)|((ord($hash[$offset+1])&255)<<16)|((ord($hash[$offset+2])&255)<<8)|(ord($hash[$offset+3])&255);return str_pad((string)($code%1000000),6,'0',STR_PAD_LEFT); }
+function totp_verify(string $secret,string $code): bool { foreach([-30,0,30] as $d)if(hash_equals(totp_code($secret,time()+$d),trim($code)))return true;return false; }
+function mfa_secret(PDO $pdo,array $config,int $identityId): ?array { $row=fetch_one($pdo,'SELECT * FROM '.table($config,'identity_mfa').' WHERE identity_id=?',[$identityId]);if(!$row)return null;$data=json_decode((string)$row['secret_encrypted'],true);$plain=is_array($data)?openssl_decrypt(base64_decode((string)$data['ciphertext']),'aes-256-gcm',integration_crypt_key($config),OPENSSL_RAW_DATA,base64_decode((string)$data['iv']),base64_decode((string)$data['tag'])):false;return ['secret'=>$plain===false?'':$plain,'enabled'=>(int)$row['enabled']]; }
+function security_page(PDO $pdo,array $config,array $user,array $context): string { $mfa=mfa_secret($pdo,$config,(int)$user['id']);$pending=(string)($_SESSION['mfa_pending_secret']??'');
+ $body=page_header($context,'Sicurezza account','MFA TOTP · '.$context['tenant_name']).'<section class="section"><h2>Autenticazione a più fattori</h2><p>Stato: <strong>'.($mfa&&$mfa['enabled']?'MFA attiva':'MFA non attiva').'</strong>. Passkey/WebAuthn richiede verifica browser e dominio HTTPS e resta tracciata come evoluzione; TOTP è disponibile ora.</p>';
+ if($pending)$body.='<div class="alert info">Segreto TOTP da inserire nell’app autenticatore: <code>'.h($pending).'</code><form method="post" class="inline-form mt-3">'.csrf_field().'<input type="hidden" name="action" value="enable_mfa"><label>Codice a 6 cifre<input name="mfa_code" required pattern="[0-9]{6}" inputmode="numeric"></label><button class="btn primary">Attiva MFA</button></form></div>';
+ $body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="setup_mfa"><button class="btn secondary">Genera segreto MFA</button></form>';
+ if($mfa&&$mfa['enabled'])$body.=' <form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="disable_mfa"><label>Codice MFA<input name="mfa_code" required pattern="[0-9]{6}"></label><button class="btn danger">Disattiva MFA</button></form>';
+ return $body.'</section>'; }
+
+
+
 function platform_page(PDO $pdo, array $config, array $user): string {
     require_superadmin($pdo,$config,$user);
     $platformView=(string)($_GET['view']??'overview'); if(!in_array($platformView,['overview','schools','references','demo','integrations','system'],true))$platformView='overview';
@@ -2771,7 +2822,8 @@ function admin_page(PDO $pdo, array $config, array $user, array $context): strin
         return $body.'</section>';
     }
     if($view==='audit'){
-        $q=trim((string)($_GET['q']??''));
+        if($module==='report'&&$can)$body.='<form method="post" class="inline-form mt-4">'.csrf_field().'<input type="hidden" name="action" value="create_api_token"><label>Nome token API<input name="name" value="Reportistica"></label><button class="btn secondary">Crea token API sola lettura</button></form><p class="muted">Endpoint: <code>?route=api_modules</code> con header Authorization Bearer. Export CSV gestioni: <code>?route=export_modules</code>.</p>';
+ $q=trim((string)($_GET['q']??''));
         $where='a.tenant_id=?';$params=[$tenant];
         if($q!==''){$where.=' AND (a.action LIKE ? OR a.details LIKE ?)';$like='%'.$q.'%';array_push($params,$like,$like);}
         $audit=fetch_all($pdo,'SELECT a.*,i.name identity_name FROM '.table($config,'audit').' a LEFT JOIN '.table($config,'identities').' i ON i.id=a.identity_id WHERE '.$where.' ORDER BY a.created_at DESC LIMIT 100',$params);
@@ -3349,6 +3401,28 @@ function handle_action(PDO $pdo, array $config, array $user, array $context): vo
                 audit($pdo,$config,$tenant,(int)$user['id'],'students_imported',$created.'/'.$updated.'/'.$skipped.'/'.$errors);
                 flash('Importati '.$created.' studenti. Aggiornati '.$updated.', saltati '.$skipped.', errori '.$errors.'.');
                 redirect('?page=admin&view=imports');
+            case 'setup_mfa':{ $alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';$secret='';for($i=0;$i<32;$i++)$secret.=$alphabet[random_int(0,31)];$_SESSION['mfa_pending_secret']=$secret;flash('Segreto MFA generato: inseriscilo nell’app autenticatore e conferma con il codice.');redirect('?page=security');}
+            case 'enable_mfa':{ $secret=(string)($_SESSION['mfa_pending_secret']??'');if($secret===''||!totp_verify($secret,(string)($_POST['mfa_code']??'')))throw new ValidationException('Codice MFA non valido.');
+                $iv=random_bytes(12);$tag='';$cipher=openssl_encrypt($secret,'aes-256-gcm',integration_crypt_key($config),OPENSSL_RAW_DATA,$iv,$tag);
+                execute_sql($pdo,'INSERT INTO '.table($config,'identity_mfa').' (identity_id,secret_encrypted,enabled,created_at,updated_at) VALUES (?,?,1,?,?) ON DUPLICATE KEY UPDATE secret_encrypted=VALUES(secret_encrypted),enabled=1,updated_at=VALUES(updated_at)',[(int)$user['id'],json_encode(['iv'=>base64_encode($iv),'tag'=>base64_encode($tag),'ciphertext'=>base64_encode($cipher)]),now(),now()]);
+                unset($_SESSION['mfa_pending_secret']);audit($pdo,$config,$tenant,(int)$user['id'],'mfa_enabled','');flash('MFA attiva.');redirect('?page=security');}
+            case 'disable_mfa':{ $mfa=mfa_secret($pdo,$config,(int)$user['id']);if(!$mfa||!totp_verify($mfa['secret'],(string)($_POST['mfa_code']??'')))throw new ValidationException('Codice MFA non valido.');
+                execute_sql($pdo,'UPDATE '.table($config,'identity_mfa').' SET enabled=0,updated_at=? WHERE identity_id=?',[now(),(int)$user['id']]);audit($pdo,$config,$tenant,(int)$user['id'],'mfa_disabled','');flash('MFA disattivata.');redirect('?page=security');}
+            case 'create_api_token':{ if(!in_array($context['role'],['admin','secretary'],true))throw new ValidationException('Token API riservati ad amministrazione e segreteria.');
+                $raw=bin2hex(random_bytes(32));execute_sql($pdo,'INSERT INTO '.table($config,'api_tokens').' (tenant_id,name,token_hash,scopes,status,created_by,created_at) VALUES (?,?,?,?,?,?,?)',[$tenant,trim((string)($_POST['name']??'API'))?:'API',hash('sha256',$raw),'read','active',(int)$user['id'],now()]);
+                $_SESSION['api_token_once']=$raw;audit($pdo,$config,$tenant,(int)$user['id'],'api_token_created','');flash('Token API creato: copialo ora, non verrà mostrato di nuovo: '.$raw);redirect('?page=modules&module=report');}
+            case 'create_module_record':{
+                $module=(string)($_POST['module']??'');$defs=module_definitions();if(!isset($defs[$module])||!can_manage_module($context,$module))throw new ValidationException('Modulo non autorizzato.');
+                $type=(string)($_POST['record_type']??'');$status=(string)($_POST['status']??'draft');$title=trim((string)($_POST['title']??''));
+                if(!in_array($type,$defs[$module]['types'],true)||!in_array($status,$defs[$module]['statuses'],true)||$title==='')throw new ValidationException('Dati record non validi.');
+                $amount=trim((string)($_POST['amount']??''));$cents=$amount===''?null:(int)round(((float)str_replace(',','.',$amount))*100);
+                execute_sql($pdo,'INSERT INTO '.table($config,'module_records').' (tenant_id,module,record_type,title,status,visibility,due_date,amount_cents,reference_code,details,search_name,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',[$tenant,$module,$type,$title,$status,in_array($_POST['visibility']??'',['staff','published','restricted'],true)?$_POST['visibility']:'staff',$_POST['due_date']?:null,$cents,trim((string)($_POST['reference_code']??''))?:null,trim((string)($_POST['details']??''))?:null,normalize_search($title.' '.$type.' '.($_POST['reference_code']??'')), (int)$user['id'],now(),now()]);
+                audit($pdo,$config,$tenant,(int)$user['id'],'module_record_created',$module.':'.$type);flash('Record creato in '.$defs[$module]['name'].'.');redirect('?page=modules&module='.$module);}
+            case 'update_module_status':{
+                $module=(string)($_POST['module']??'');$defs=module_definitions();if(!isset($defs[$module])||!can_manage_module($context,$module))throw new ValidationException('Modulo non autorizzato.');
+                $status=(string)($_POST['status']??'');if(!in_array($status,$defs[$module]['statuses'],true))throw new ValidationException('Stato non valido.');
+                execute_sql($pdo,'UPDATE '.table($config,'module_records').' SET status=?,updated_at=? WHERE tenant_id=? AND module=? AND id=?',[$status,now(),$tenant,$module,(int)($_POST['record_id']??0)]);
+                audit($pdo,$config,$tenant,(int)$user['id'],'module_record_status',$module.':'.$status);flash('Stato record aggiornato.');redirect('?page=modules&module='.$module);}
             default:
                 throw new ValidationException('Azione piattaforma non riconosciuta.');
         }
@@ -3363,7 +3437,7 @@ function handle_action(PDO $pdo, array $config, array $user, array $context): vo
 }
 
 function backup_tables(): array {
-    return ['settings','identities','platform_roles','tenants','tenant_levels','campuses','academic_years','people','memberships','classes','subjects','students','guardians','assignments','enrollments','invitations','entity_history','school_profiles','reference_sources','reference_entries','lessons','attendance','grades','assessment_periods','report_cards','report_card_items','communications','communication_reads','justifications','colloqui_slots','colloqui_bookings','jobs','audit'];
+    return ['settings','identities','platform_roles','tenants','tenant_levels','campuses','academic_years','people','memberships','classes','subjects','students','guardians','assignments','enrollments','invitations','entity_history','school_profiles','reference_sources','reference_entries','lessons','attendance','grades','assessment_periods','report_cards','report_card_items','communications','communication_reads','justifications','colloqui_slots','colloqui_bookings','module_records','jobs','audit'];
 }
 function backup_columns(): array {
     return [
@@ -3396,11 +3470,12 @@ function backup_columns(): array {
         'justifications'=>['id','tenant_id','student_id','guardian_id','date_from','date_to','reason','status','created_at'],
         'colloqui_slots'=>['id','tenant_id','teacher_id','starts_at','location'],
         'colloqui_bookings'=>['id','tenant_id','slot_id','guardian_id','student_id'],
+        'module_records'=>['id','tenant_id','module','record_type','title','status','visibility','student_id','class_id','owner_id','due_date','amount_cents','reference_code','details','metadata','search_name','created_by','created_at','updated_at'],
         'jobs'=>['id','type','payload','run_at','status','attempts','locked_until','last_error','created_at'],
         'audit'=>['id','tenant_id','identity_id','action','details','created_at'],
     ];
 }
-function tenant_backup_tables(): array { return ['tenants','tenant_levels','campuses','academic_years','people','memberships','classes','subjects','students','guardians','assignments','enrollments','invitations','entity_history','school_profiles','lessons','attendance','grades','assessment_periods','report_cards','report_card_items','communications','communication_reads','justifications','colloqui_slots','colloqui_bookings','audit']; }
+function tenant_backup_tables(): array { return ['tenants','tenant_levels','campuses','academic_years','people','memberships','classes','subjects','students','guardians','assignments','enrollments','invitations','entity_history','school_profiles','lessons','attendance','grades','assessment_periods','report_cards','report_card_items','communications','communication_reads','justifications','colloqui_slots','colloqui_bookings','module_records','audit']; }
 function tenant_backup_data(PDO $pdo,array $config,int $tenantId): array {
     $tenant=fetch_one($pdo,'SELECT * FROM '.table($config,'tenants').' WHERE id=?',[$tenantId]); if(!$tenant)throw new ValidationException('Scuola non trovata.');
     $tables=[];$counts=[];
@@ -3647,6 +3722,15 @@ try{$pdo=db($config);}catch(Throwable $e){
 }
 create_schema($pdo,$config);
 
+if($route==='api_modules'){
+    $auth=(string)($_SERVER['HTTP_AUTHORIZATION']??'');$raw=str_starts_with($auth,'Bearer ')?substr($auth,7):'';
+    $token=$raw!==''?fetch_one($pdo,'SELECT * FROM '.table($config,'api_tokens').' WHERE token_hash=? AND status="active"',[hash('sha256',$raw)]):null;
+    header('Content-Type: application/json; charset=utf-8');
+    if(!$token){http_response_code(401);echo json_encode(['ok'=>false,'error'=>'unauthorized']);exit;}
+    execute_sql($pdo,'UPDATE '.table($config,'api_tokens').' SET last_used_at=? WHERE id=?',[now(),(int)$token['id']]);
+    $rows=fetch_all($pdo,'SELECT id,module,record_type,title,status,visibility,due_date,amount_cents,reference_code,created_at,updated_at FROM '.table($config,'module_records').' WHERE tenant_id=? ORDER BY created_at DESC LIMIT 200',[(int)$token['tenant_id']]);
+    echo json_encode(['ok'=>true,'tenant_id'=>(int)$token['tenant_id'],'records'=>$rows],JSON_UNESCAPED_UNICODE);exit;
+}
 if($route==='maintenance'){
     if(($_SERVER['REQUEST_METHOD']??'GET')!=='POST'){http_response_code(405);header('Allow: POST');header('Content-Type: application/json');echo json_encode(['ok'=>false,'error'=>'method_not_allowed']);exit;}
     $provided=(string)($_SERVER['HTTP_X_JISSHI_CRON']??'');
@@ -3683,6 +3767,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'&&($_POST['action']??'')==='login'){
     $ok=$identity && (($identity['status']??'active')==='active') && strlen($password)<=200 && password_verify($password,$hash);
     execute_sql($pdo,'INSERT INTO '.table($config,'login_attempts').' (identifier_hash,ip_hash,success,attempted_at) VALUES (?,?,?,?)',[$identifierHash,$ipHash,$ok?1:0,now()]);
     execute_sql($pdo,'DELETE FROM '.table($config,'login_attempts').' WHERE attempted_at<?',[date('Y-m-d H:i:s',time()-86400)]);
+    if($ok){ $mfa=mfa_secret($pdo,$config,(int)$identity['id']); if($mfa&&$mfa['enabled']&&!totp_verify($mfa['secret'],(string)($_POST['mfa_code']??''))){login_page('Codice MFA mancante o non valido.',$demoEnabled);exit;} }
     if($ok){
         if(password_needs_rehash((string)$identity['password_hash'],PASSWORD_DEFAULT)){
             execute_sql($pdo,'UPDATE '.table($config,'identities').' SET password_hash=? WHERE id=?',[password_hash($password,PASSWORD_DEFAULT),(int)$identity['id']]);
@@ -3782,8 +3867,10 @@ $body=match($page){
     'grades'=>grades_page($pdo,$config,$user,$context),
     'communications'=>communications_page($pdo,$config,$user,$context),
     'colloqui'=>colloqui_page($pdo,$config,$user,$context),
+    'modules'=>modules_page($pdo,$config,$user,$context),
+    'security'=>security_page($pdo,$config,$user,$context),
     'admin'=>admin_page($pdo,$config,$user,$context),
     default=>dashboard_page($pdo,$config,$user,$context),
 };
-$pageTitles=['dashboard'=>'Oggi','classes'=>'Classi e plessi','people'=>'Anagrafiche','lessons'=>'Registro elettronico','grades'=>'Valutazioni','communications'=>'Comunicazioni','colloqui'=>'Colloqui','admin'=>'Gestione scuola'];
+$pageTitles=['dashboard'=>'Oggi','classes'=>'Classi e plessi','people'=>'Anagrafiche','lessons'=>'Registro elettronico','grades'=>'Valutazioni','communications'=>'Comunicazioni','colloqui'=>'Colloqui','modules'=>'Gestioni scolastiche','security'=>'Sicurezza account','admin'=>'Gestione scuola'];
 layout($pageTitles[$page]??'Oggi',$body,$user,$memberships,$context,false,$superadmin,$superadmin?platform_tenants($pdo,$config):[]);
