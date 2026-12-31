@@ -192,15 +192,15 @@ if (!$db['host']) {
 // --- Pacchetto release + mock GitHub + solo bootstrap index.php ---
 $packageDir = $tmp . '/release';
 mkdir($packageDir, 0770, true);
-[$buildCode, $buildOut] = run_cmd(['php', $root . '/tools/build-release.php', '0.1.0', $packageDir]);
-check($buildCode === 0 && is_file($packageDir . '/jisshi-0.1.0.zip') && is_file($packageDir . '/jisshi-0.1.0.zip.sha256'), 'Builder pacchetto ZIP + SHA-256');
-$packageSha = hash_file('sha256', $packageDir . '/jisshi-0.1.0.zip');
+[$buildCode, $buildOut] = run_cmd(['php', $root . '/tools/build-release.php', '0.1.1', $packageDir]);
+check($buildCode === 0 && is_file($packageDir . '/jisshi-0.1.1.zip') && is_file($packageDir . '/jisshi-0.1.1.zip.sha256'), 'Builder pacchetto ZIP + SHA-256');
+$packageSha = hash_file('sha256', $packageDir . '/jisshi-0.1.1.zip');
 $mockPort = free_port();
 $mockRouter = $tmp . '/mock-github.php';
 file_put_contents($mockRouter, '<?php $path=parse_url($_SERVER["REQUEST_URI"],PHP_URL_PATH); $dir=' . var_export($packageDir, true) . ';'
-    . ' if($path==="/latest"){header("Content-Type: application/json"); echo json_encode(["tag_name"=>"v0.1.0","assets"=>[['
-    . '"name"=>"jisshi-0.1.0.zip","browser_download_url"=>"http://127.0.0.1:' . $mockPort . '/jisshi-0.1.0.zip"],['
-    . '"name"=>"jisshi-0.1.0.zip.sha256","browser_download_url"=>"http://127.0.0.1:' . $mockPort . '/jisshi-0.1.0.zip.sha256"]]]); exit;}'
+    . ' if($path==="/latest"){header("Content-Type: application/json"); echo json_encode(["tag_name"=>"v0.1.1","assets"=>[['
+    . '"name"=>"jisshi-0.1.1.zip","browser_download_url"=>"http://127.0.0.1:' . $mockPort . '/jisshi-0.1.1.zip"],['
+    . '"name"=>"jisshi-0.1.1.zip.sha256","browser_download_url"=>"http://127.0.0.1:' . $mockPort . '/jisshi-0.1.1.zip.sha256"]]]); exit;}'
     . ' $file=$dir.$path; if(is_file($file)){header("Content-Type: application/octet-stream"); readfile($file); exit;} http_response_code(404);');
 start_process(['php', '-S', '127.0.0.1:' . $mockPort, $mockRouter], $tmp . '/mock-github.log');
 check(wait_tcp($mockPort), 'Mock GitHub Releases raggiungibile');
@@ -221,7 +221,7 @@ $jar = fn(string $name): string => $tmp . '/' . $name . '.cookies';
 $bootstrapPage = http('GET', $base, $jar('installer'));
 check($bootstrapPage['status'] === 200 && contains($bootstrapPage['body'], 'Scarica e installa da GitHub'), 'Bootstrap installer raggiungibile');
 $bootstrapHeaders = $bootstrapPage['headers'];
-$badShaUpload = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($bootstrapPage['body']),'action'=>'bootstrap_upload_install','sha256'=>str_repeat('0',64)], [], ['package'=>$packageDir . '/jisshi-0.1.0.zip']);
+$badShaUpload = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($bootstrapPage['body']),'action'=>'bootstrap_upload_install','sha256'=>str_repeat('0',64)], [], ['package'=>$packageDir . '/jisshi-0.1.1.zip']);
 check(contains($badShaUpload['body'], 'Checksum SHA-256 non corrispondente') && !is_file($app . '/app/application.php'), 'Checksum errato rifiutato prima estrazione');
 $traversalZip = $tmp . '/traversal.zip';
 $zip = new ZipArchive(); $zip->open($traversalZip, ZipArchive::CREATE | ZipArchive::OVERWRITE);
@@ -231,7 +231,7 @@ $traversalUpload = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($bootst
 check(contains($traversalUpload['body'], 'percorso non consentito') && !is_file($tmp . '/evil.php'), 'Path traversal nel ZIP rifiutato');
 $bootstrapPage = http('GET', $base, $jar('installer'));
 $packageInstalled = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($bootstrapPage['body']),'action'=>'bootstrap_install']);
-check(contains($packageInstalled['body'], 'Pacchetto Jisshi 0.1.0 installato'), 'Bootstrap scarica pacchetto da mock GitHub');
+check(contains($packageInstalled['body'], 'Pacchetto Jisshi 0.1.1 installato'), 'Bootstrap scarica pacchetto da mock GitHub');
 check(is_file($app . '/app/application.php') && is_file($app . '/public/assets/vendor/bootstrap/css/bootstrap.min.css'), 'Pacchetto estratto con app e asset separati');
 check(is_file($app . '/jisshi-storage/installed-release.json'), 'Manifest installato registrato in storage');
 
@@ -452,8 +452,8 @@ $configBefore = file_get_contents($app . '/jisshi-config.php');
 $asset = http('GET', 'http://127.0.0.1:' . $webPort . '/public/assets/css/jisshi.css');
 check($asset['status'] === 200 && contains($asset['body'], 'Bootstrap 5'), 'Asset UI locali serviti separatamente');
 $platform = http('GET', $base . '?page=platform', $jar('installer'));
-$update = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($platform['body']),'action'=>'bootstrap_upload_update','sha256'=>$packageSha], [], ['package'=>$packageDir . '/jisshi-0.1.0.zip']);
-check(contains($update['body'], 'Pacchetto Jisshi 0.1.0 installato'), 'Superadmin aggiorna con ZIP manuale verificato');
+$update = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($platform['body']),'action'=>'bootstrap_upload_update','sha256'=>$packageSha], [], ['package'=>$packageDir . '/jisshi-0.1.1.zip']);
+check(contains($update['body'], 'Pacchetto Jisshi 0.1.1 installato'), 'Superadmin aggiorna con ZIP manuale verificato');
 check(file_get_contents($app . '/jisshi-config.php') === $configBefore && file_get_contents($app . '/jisshi-storage/sentinel.txt') === 'preservami', 'Aggiornamento preserva config e storage');
 check((int)$q("SELECT COUNT(*) c FROM `{$prefix}tenants` WHERE code='TEST000001'")['c'] === 1, 'Aggiornamento preserva database/scuole');
 $schoolAdminDashboard = http('GET', $base . '?page=dashboard', $jar('schooladmin'));
@@ -464,7 +464,7 @@ $rollback = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($platform['bod
 check(contains($rollback['body'], 'installato') && is_file($app . '/app/application.php') && file_get_contents($app . '/jisshi-storage/sentinel.txt') === 'preservami', 'Rollback file superadmin preserva storage');
 $platform = http('GET', $base . '?page=platform', $jar('installer'));
 $resume = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($platform['body']),'action'=>'bootstrap_resume']);
-check(contains($resume['body'], 'Pacchetto Jisshi 0.1.0 installato'), 'Aggiornamento riprendibile da staging');
+check(contains($resume['body'], 'Pacchetto Jisshi 0.1.1 installato'), 'Aggiornamento riprendibile da staging');
 
 // Migrazione schema precedente -> pacchetto senza perdita dati.
 $oldPrefix = 'old_' . bin2hex(random_bytes(3)) . '_';
@@ -501,7 +501,7 @@ $legacyLogin = http('POST', $oldBase, $jar('oldadmin'), ['_csrf'=>csrf($legacyPa
 check($legacyLogin['status'] === 302, 'Login legacy bootstrap riuscito');
 $legacyBootstrap = http('GET', $oldBase . '?bootstrap=1', $jar('oldadmin'));
 $legacyInstall = http('POST', $oldBase, $jar('oldadmin'), ['_csrf'=>csrf($legacyBootstrap['body']),'action'=>'bootstrap_install']);
-check(contains($legacyInstall['body'], 'Pacchetto Jisshi 0.1.0 installato') && is_file($oldApp . '/app/application.php'), 'Bootstrap installa pacchetto su installazione precedente in un unico file');
+check(contains($legacyInstall['body'], 'Pacchetto Jisshi 0.1.1 installato') && is_file($oldApp . '/app/application.php'), 'Bootstrap installa pacchetto su installazione precedente in un unico file');
 $oldLogin = login($oldBase, $jar('oldadmin'), 'vecchio-admin@test.local', 'VecchioAdmin2026!');
 check($oldLogin['status'] === 302 && contains($oldLogin['headers'], 'page=platform'), 'Migrazione promuove amministratore schema precedente a superadmin');
 $oldPlatform = http('GET', $oldBase . '?page=platform', $jar('oldadmin'));
