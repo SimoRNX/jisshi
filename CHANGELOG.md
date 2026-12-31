@@ -2,7 +2,7 @@
 
 Tutte le modifiche rilevanti di Jisshi sono documentate qui e nelle release GitHub.
 
-## Non rilasciato
+## 0.1.1
 
 ### Interfaccia
 

@@ -8,7 +8,7 @@ declare(strict_types=1);
  * funzioni PHP modulari e CSS/JS/Bootstrap sono asset separati in public/.
  */
 
-const JISSHI_VERSION = '0.1.0';
+const JISSHI_VERSION = '0.1.1';
 const JISSHI_ROOT = __DIR__ . '/..';
 const CONFIG_FILE = JISSHI_ROOT . '/jisshi-config.php';
 
@@ -634,7 +634,7 @@ function process_jobs(PDO $pdo, array $config, int $limit = 20, int $budgetSecon
         $lock->execute([date('Y-m-d H:i:s', time() + 120), $job['id'], now()]);
         if ($lock->rowCount() === 0) continue;
         try {
-            // Nella versione 0.1.0 i job registrano manutenzione e notifiche interne.
+            // Nella versione 0.1.1 i job registrano manutenzione e notifiche interne.
             $done = $pdo->prepare('UPDATE ' . table($config, 'jobs') . ' SET status="done", locked_until=NULL, last_error=NULL WHERE id=?');
             $done->execute([$job['id']]);
             $processed++;
