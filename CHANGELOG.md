@@ -4,6 +4,9 @@ Tutte le modifiche rilevanti di Jisshi sono documentate qui e nelle release GitH
 
 ## 0.6.0
 
+- checklist operative obbligatorie per area Gestioni con percentuale, elementi mancanti, modelli applicabili, snapshot destinatari comunicazioni, piano rate pagamenti, export CSV elementi e controlli quorum, capacità servizi, feedback didattica, mandati contabili e immutabilità protocollo registrato;
+- diagnostica hosting superadmin esportabile senza segreti, con limiti esterni dichiarati per penetration test, hosting reali e accreditamenti;
+
 - correzione Cerca e precompila: conservazione area Scuole, normalizzazione codice, ricerca sede/istituto principale, precompilazione indirizzo/CAP da tabelle normalizzate e messaggi distinti per riferimenti assenti/codice non trovato con fallback manuale;
 - interfaccia light strutturata: superfici chiare, tipografia di sistema, gerarchia pulita, spazi generosi, bordi sottili, raggi morbidi, ombre minime, controlli coerenti, navigazione aree tematiche, mobile/PWA e tema scuro di sistema;
 - elementi verticali Gestioni per area: prove/esiti, obiettivi/misure, destinatari, consegne/feedback, ore PCTO, presenze/autorizzazioni, rate/pagamenti parziali, eventi PEC/conservazione, presenze/delibere/votazioni, assenze/supplenze, impegni/mandati/riconciliazioni; riepiloghi completati, validazioni importi/ore, audit e backup tenant/piattaforma;

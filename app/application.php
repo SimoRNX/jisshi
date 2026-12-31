@@ -2728,11 +2728,11 @@ function module_field_definitions(string $module): array {
   'comunicazioni'=>[['audience','Destinatari','text'],['channel','Canale','select',['bacheca','email','push','pec','cartaceo']],['acknowledgement_required','Presa visione richiesta','select',['no','si']]],
   'didattica'=>[['learning_objective','Obiettivo di apprendimento','textarea'],['delivery_mode','Modalità','select',['presenza','online','mista','asincrona']],['feedback_due','Scadenza feedback','date']],
   'pcto'=>[['host_organization','Soggetto ospitante','text'],['tutor','Tutor','text'],['planned_hours','Ore previste','number'],['completed_hours','Ore svolte','number'],['safety_training','Formazione sicurezza','select',['da_completare','completata','non_applicabile']]],
-  'servizi'=>[['service_point','Punto servizio/linea','text'],['diet_profile','Profilo dieta codificato','text'],['authorization','Autorizzazione/delega','select',['da_richiedere','richiesta','concessa','negata']]],
+  'servizi'=>[['service_point','Punto servizio/linea','text'],['diet_profile','Profilo dieta codificato','text'],['capacity','Capacità massima','number'],['authorization','Autorizzazione/delega','select',['da_richiedere','richiesta','concessa','negata']]],
   'pagamenti'=>[['payer_ref','Riferimento pagatore','text'],['instalment','Rata','text'],['payment_channel','Canale','select',['pago_in_rete','pagopa','carta','bonifico','contanti']],['reconciliation_ref','Riferimento riconciliazione','text']],
   'protocollo'=>[['direction','Direzione','select',['entrata','uscita','interno']],['classification','Classificazione/titolario','text'],['counterparty','Mittente/destinatario','text'],['pec_receipt','Ricevuta PEC','select',['non_applicabile','accettazione','consegna','mancata_consegna']],['conservation_class','Classe conservazione','text']],
-  'organi'=>[['body','Organo','text'],['meeting_place','Luogo/modalità','text'],['quorum','Quorum/presenze','text'],['decision','Delibera/decisione','textarea']],
-  'personale'=>[['contract_type','Tipologia rapporto','text'],['absence_code','Codice assenza/permesso','text'],['replacement','Supplente/interpello','text'],['safety_course','Formazione sicurezza','select',['da_completare','completata','scaduta']]],
+  'organi'=>[['body','Organo','text'],['meeting_place','Luogo/modalità','text'],['quorum','Quorum/presenze','text'],['eligible_voters','Aventi diritto','number'],['present_voters','Presenti/votanti','number'],['decision','Delibera/decisione','textarea']],
+  'personale'=>[['contract_type','Tipologia rapporto','text'],['absence_code','Codice assenza/permesso','text'],['score','Punteggio graduatoria','number'],['replacement','Supplente/interpello','text'],['safety_course','Formazione sicurezza','select',['da_completare','completata','scaduta']]],
   'contabilita'=>[['budget_chapter','Capitolo/aggregato','text'],['supplier_ref','Fornitore','text'],['cig','CIG/CUP','text'],['invoice_ref','Fattura/documento','text'],['inventory_code','Codice inventario','text']],
   'libri'=>[['isbn','ISBN','text'],['publisher','Editore','text'],['adoption_year','Anno adozione','text'],['copy_code','Codice copia','text'],['condition','Stato copia','select',['nuovo','buono','usurato','danneggiato','smarrito']]],
   'report'=>[['period','Periodo','text'],['aggregation','Aggregazione','select',['scuola','plesso','classe','materia','servizio']],['format','Formato','select',['csv','json','pdf','api']]],
@@ -2757,6 +2757,78 @@ function module_item_definitions(string $module): array { return [
 ][$module]??['elemento'=>'Elemento']; }
 function module_item_status_label(string $status): string { return ['planned'=>'Pianificato','active'=>'In corso','completed'=>'Completato','cancelled'=>'Annullato'][$status]??ucfirst($status); }
 function module_items_summary(PDO $pdo,array $config,int $tenant,int $recordId): array { return fetch_one($pdo,'SELECT COUNT(*) total,SUM(status="completed") completed,COALESCE(SUM(CASE WHEN status="completed" THEN amount_cents ELSE 0 END),0) amount_cents,COALESCE(SUM(CASE WHEN status="completed" THEN quantity ELSE 0 END),0) quantity FROM '.table($config,'module_items').' WHERE tenant_id=? AND record_id=?',[$tenant,$recordId])?:[]; }
+
+function module_required_items(string $module,string $type): array {
+ $map=[
+  'segreteria'=>['documento','verifica'],
+  'esami'=>['prova','esito','verbale'],
+  'inclusione'=>['obiettivo','misura','incontro','firma'],
+  'comunicazioni'=>['destinatario','invio'],
+  'didattica'=>['materiale','consegna','feedback'],
+  'pcto'=>['formazione_sicurezza','convenzione','ore','valutazione'],
+  'servizi'=>['iscrizione','autorizzazione','elenco'],
+  'pagamenti'=>['rata','pagamento','ricevuta'],
+  'protocollo'=>['documento'],
+  'organi'=>['convocazione','presenza','delibera','verbale'],
+  'personale'=>['presenza'],
+  'contabilita'=>['impegno','fattura','mandato','riconciliazione'],
+  'libri'=>['copia'],
+  'report'=>['estrazione','controllo'],
+ ];
+ if($module==='personale')return ['assenza'=>['assenza','supplenza'],'supplenza'=>['supplenza'],'graduatoria'=>['graduatoria'],'compenso'=>['compenso'],'sicurezza'=>['sicurezza'],'interpello'=>['supplenza']][$type]??$map[$module];
+ if($module==='protocollo')return ['pec'=>['documento','pec'],'firma'=>['documento','firma'],'conservazione'=>['documento','conservazione'],'albo'=>['documento','pubblicazione'],'trasparenza'=>['documento','pubblicazione'],'accesso_civico'=>['documento','accesso']][$type]??$map[$module];
+ if($module==='organi'&&in_array($type,['elezione','votazione'],true))return ['convocazione','presenza','votazione','verbale'];
+ if($module==='esami'&&$type==='certificazione')return ['esito','certificazione'];
+ if($module==='pagamenti'&&$type==='rimborso')return ['pagamento','rimborso','ricevuta'];
+ return $map[$module]??[];
+}
+function module_completion(PDO $pdo,array $config,array $record): array {
+ $required=module_required_items((string)$record['module'],(string)$record['record_type']);
+ $rows=fetch_all($pdo,'SELECT item_type,COUNT(*) total,SUM(status="completed") completed FROM '.table($config,'module_items').' WHERE tenant_id=? AND record_id=? GROUP BY item_type',[(int)$record['tenant_id'],(int)$record['id']]);
+ $by=[];foreach($rows as $r)$by[$r['item_type']]=$r;
+ $done=0;$missing=[];$planned=[];
+ foreach($required as $type){if((int)($by[$type]['completed']??0)>0)$done++;else{$missing[]=$type;if((int)($by[$type]['total']??0)>0)$planned[]=$type;}}
+ return ['required'=>$required,'done'=>$done,'total'=>count($required),'percent'=>count($required)?(int)round($done*100/count($required)):100,'missing'=>$missing,'planned'=>$planned];
+}
+function module_completion_guard(PDO $pdo,array $config,array $record,string $status): void {
+ $final=['approved','published','completed','paid','registered','sent','closed','active'];
+ if(!in_array($status,$final,true)||$status===(string)$record['status'])return;
+ // Active is an operational start for PCTO/services; final evidence is required at completion.
+ if($status==='active'&&in_array((string)$record['module'],['pcto','servizi','report'],true))return;
+ $c=module_completion($pdo,$config,$record);
+ if($c['missing']){$defs=module_item_definitions((string)$record['module']);$labels=array_map(fn($t)=>$defs[$t]??$t,$c['missing']);throw new ValidationException('Checklist incompleta ('.$c['percent'].'%): completare '.implode(', ',$labels).'.');}
+}
+function module_apply_template(PDO $pdo,array $config,array $record,int $actorId): int {
+ $defs=module_item_definitions((string)$record['module']);$created=0;
+ foreach(module_required_items((string)$record['module'],(string)$record['record_type']) as $type){
+  if(fetch_one($pdo,'SELECT id FROM '.table($config,'module_items').' WHERE tenant_id=? AND record_id=? AND item_type=?',[(int)$record['tenant_id'],(int)$record['id'],$type]))continue;
+  execute_sql($pdo,'INSERT INTO '.table($config,'module_items').' (tenant_id,record_id,item_type,title,status,student_id,person_id,due_date,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',[(int)$record['tenant_id'],(int)$record['id'],$type,$defs[$type]??$type,'planned',$record['student_id']?:null,$record['person_id']?:null,$record['due_date']?:null,$actorId,now(),now()]);$created++;
+ }
+ if($created)module_event($pdo,$config,(int)$record['tenant_id'],(int)$record['id'],'template_applied',(string)$record['status'],(string)$record['status'],$actorId,$created.' elementi checklist creati');
+ return $created;
+}
+function module_snapshot_recipients(PDO $pdo,array $config,array $record,int $actorId): int {
+ if((string)$record['module']!=='comunicazioni')throw new ValidationException('Snapshot destinatari disponibile solo per le comunicazioni.');
+ $tenant=(int)$record['tenant_id'];$students=[];
+ if(!empty($record['student_id']))$students=fetch_all($pdo,'SELECT id,first_name,last_name FROM '.table($config,'students').' WHERE tenant_id=? AND id=?',[$tenant,(int)$record['student_id']]);
+ elseif(!empty($record['class_id']))$students=fetch_all($pdo,'SELECT id,first_name,last_name FROM '.table($config,'students').' WHERE tenant_id=? AND class_id=? ORDER BY last_name,first_name LIMIT 1000',[$tenant,(int)$record['class_id']]);
+ $created=0;
+ foreach($students as $st){
+  if(fetch_one($pdo,'SELECT id FROM '.table($config,'module_items').' WHERE tenant_id=? AND record_id=? AND item_type="destinatario" AND student_id=?',[$tenant,(int)$record['id'],(int)$st['id']]))continue;
+  execute_sql($pdo,'INSERT INTO '.table($config,'module_items').' (tenant_id,record_id,item_type,title,status,student_id,due_date,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)',[$tenant,(int)$record['id'],'destinatario','Destinatario: '.$st['first_name'].' '.$st['last_name'],'planned',(int)$st['id'],$record['due_date']?:null,$actorId,now(),now()]);$created++;
+ }
+ if($created)module_event($pdo,$config,$tenant,(int)$record['id'],'recipients_snapshot',(string)$record['status'],(string)$record['status'],$actorId,$created.' destinatari registrati');
+ return $created;
+}
+function module_generate_instalments(PDO $pdo,array $config,array $record,int $actorId,int $count): int {
+ if((string)$record['module']!=='pagamenti'||$record['amount_cents']===null)throw new ValidationException('Piano rate disponibile solo per pagamenti con importo.');
+ if($count<1||$count>24)throw new ValidationException('Numero rate tra 1 e 24.');
+ if(fetch_one($pdo,'SELECT id FROM '.table($config,'module_items').' WHERE tenant_id=? AND record_id=? AND item_type="rata"',[(int)$record['tenant_id'],(int)$record['id']]))throw new ValidationException('Piano rate già presente.');
+ $total=(int)$record['amount_cents'];$base=intdiv($total,$count);$rest=$total-($base*$count);$start=$record['due_date']?strtotime((string)$record['due_date']):time();
+ for($i=1;$i<=$count;$i++)execute_sql($pdo,'INSERT INTO '.table($config,'module_items').' (tenant_id,record_id,item_type,title,status,student_id,person_id,due_date,amount_cents,reference_code,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',[(int)$record['tenant_id'],(int)$record['id'],'rata','Rata '.$i.' di '.$count,'planned',$record['student_id']?:null,$record['person_id']?:null,date('Y-m-d',strtotime('+'.($i-1).' months',$start)),$base+($i===$count?$rest:0),'RATA-'.$i,$actorId,now(),now()]);
+ module_event($pdo,$config,(int)$record['tenant_id'],(int)$record['id'],'instalments_generated',(string)$record['status'],(string)$record['status'],$actorId,$count.' rate generate');
+ return $count;
+}
 function module_status_label(string $status): string { return ['draft'=>'Bozza','in_review'=>'In revisione','approved'=>'Approvato','published'=>'Pubblicato','archived'=>'Archiviato','scheduled'=>'Programmato','closed'=>'Chiuso','active'=>'Attivo','completed'=>'Completato','cancelled'=>'Annullato','issued'=>'Emesso','paid'=>'Pagato','overdue'=>'Scaduto','registered'=>'Registrato','sent'=>'Inviato'][$status]??ucfirst(str_replace('_',' ',$status)); }
 function module_allowed_transitions(array $def,string $current): array {
  $statuses=$def['statuses'];$idx=array_search($current,$statuses,true);$allowed=[$current];
@@ -2792,8 +2864,29 @@ function module_create_guard(string $module,string $type,array $meta,?int $cents
  if($module==='contabilita'&&!empty($meta['cig'])&&!preg_match('/^[A-Za-z0-9]{10}$|^\d{15}$/',trim((string)$meta['cig'])))throw new ValidationException('CIG/CUP non valido: usare CIG di 10 caratteri o CUP di 15 cifre.');
 }
 function module_transition_guard(PDO $pdo,array $config,int $tenant,array $record,string $status,int $actorId): array {
+ module_completion_guard($pdo,$config,$record,$status);
  $module=(string)$record['module'];$type=(string)$record['record_type'];$meta=json_decode((string)($record['metadata']??''),true);if(!is_array($meta))$meta=[];
  if(in_array($module,['contabilita','organi','esami'],true)&&$status==='approved'&&(int)($record['created_by']??0)===$actorId)throw new ValidationException('Separazione dei compiti: chi ha creato il record non può approvarlo.');
+
+ if($module==='organi'&&in_array($status,['approved','published'],true)&&isset($meta['eligible_voters'],$meta['present_voters'])){
+  $eligible=(int)$meta['eligible_voters'];$present=(int)$meta['present_voters'];
+  if($eligible<=0||$present<0||$present>$eligible)throw new ValidationException('Aventi diritto e presenti/votanti non coerenti.');
+  if($present*2<=$eligible)throw new ValidationException('Quorum non raggiunto: presenti/votanti non superiori alla metà degli aventi diritto.');
+ }
+ if($module==='contabilita'&&$status==='paid'){
+  $sum=(int)(fetch_one($pdo,'SELECT COALESCE(SUM(amount_cents),0) s FROM '.table($config,'module_items').' WHERE tenant_id=? AND record_id=? AND item_type="mandato" AND status="completed"',[$tenant,(int)$record['id']])['s']??0);
+  $cap=(int)(fetch_one($pdo,'SELECT COALESCE(SUM(amount_cents),0) s FROM '.table($config,'module_items').' WHERE tenant_id=? AND record_id=? AND item_type IN ("impegno","fattura") AND status="completed"',[$tenant,(int)$record['id']])['s']??0);
+  if($cap>0&&$sum>$cap)throw new ValidationException('Mandati completati superiori a impegni/fatture completati.');
+ }
+ if($module==='servizi'&&$status==='completed'&&!empty($meta['capacity'])){
+  $enrolled=(int)(fetch_one($pdo,'SELECT COUNT(*) c FROM '.table($config,'module_items').' WHERE tenant_id=? AND record_id=? AND item_type="iscrizione" AND status="completed"',[$tenant,(int)$record['id']])['c']??0);
+  if($enrolled>(int)$meta['capacity'])throw new ValidationException('Iscrizioni completate superiori alla capacità massima.');
+ }
+ if($module==='didattica'&&$status==='closed'){
+  $sub=(int)(fetch_one($pdo,'SELECT COUNT(*) c FROM '.table($config,'module_items').' WHERE tenant_id=? AND record_id=? AND item_type="consegna" AND status="completed"',[$tenant,(int)$record['id']])['c']??0);
+  $fb=(int)(fetch_one($pdo,'SELECT COUNT(*) c FROM '.table($config,'module_items').' WHERE tenant_id=? AND record_id=? AND item_type="feedback" AND status="completed"',[$tenant,(int)$record['id']])['c']??0);
+  if($fb<$sub)throw new ValidationException('Feedback completati inferiori alle consegne completate.');
+ }
  if($module==='pcto'&&$status==='active'&&($meta['safety_training']??'')==='da_completare')throw new ValidationException('Formazione sicurezza PCTO da completare prima dell’attivazione.');
  if($module==='pcto'&&$status==='completed'&&isset($meta['planned_hours'],$meta['completed_hours'])&&(float)str_replace(',','.',$meta['completed_hours'])<(float)str_replace(',','.',$meta['planned_hours']))throw new ValidationException('Percorso PCTO non completabile: ore svolte inferiori alle ore previste.');
  if($module==='servizi'&&$type==='uscita'&&$status==='active'&&($meta['authorization']??'')!=='concessa')throw new ValidationException('Autorizzazione/delega concessa obbligatoria prima di attivare un’uscita.');
@@ -2857,7 +2950,10 @@ function modules_page(PDO $pdo,array $config,array $user,array $context): string
   if(!empty($r['details']))$body.='<p>'.nl2br(h($r['details'])).'</p>';
   $body.='<dl class="detail-grid"><div><dt>Periodo</dt><dd>'.h(trim((string)($r['starts_at']??'').' '.(string)($r['ends_at']??''))?:'—').'</dd></div><div><dt>Scadenza</dt><dd>'.h($r['due_date']??'—').'</dd></div><div><dt>Importo</dt><dd>'.($r['amount_cents']!==null?number_format(((int)$r['amount_cents'])/100,2,',','.') . ' €':'—').'</dd></div><div><dt>Quantità</dt><dd>'.h(trim((string)($r['quantity']??'').' '.(string)($r['unit']??''))?:'—').'</dd></div><div><dt>Riferimento</dt><dd>'.h($r['reference_code']??'—').'</dd></div><div><dt>Conservazione fino a</dt><dd>'.h($r['retention_until']??'—').'</dd></div></dl>';
   if($meta){$body.='<h3>Dati strutturati</h3><dl class="detail-grid">';foreach(module_field_definitions($module) as $field)if(isset($meta[$field[0]]))$body.='<div><dt>'.h($field[1]).'</dt><dd>'.nl2br(h($meta[$field[0]])).'</dd></div>';$body.='</dl>';}
-  $body.='<div class="actions"><button class="btn secondary" type="button" data-print>Stampa / salva PDF</button></div>';
+  $completion=module_completion($pdo,$config,$r);$itemLabels=module_item_definitions($module);
+  $body.='<section class="completion-panel" aria-label="Completezza checklist"><h3>Checklist operativa: '.$completion['percent'].'%</h3><div class="progress-track" role="progressbar" aria-label="Completezza checklist" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'.$completion['percent'].'"><span style="width:'.$completion['percent'].'%"></span></div><p class="muted">'.$completion['done'].' elementi obbligatori completati su '.$completion['total'].($completion['missing']?' · Mancano: '.h(implode(', ',array_map(fn($t)=>$itemLabels[$t]??$t,$completion['missing']))):' · Checklist completa').'</p></section>';
+  $body.='<div class="actions"><button class="btn secondary" type="button" data-print>Stampa / salva PDF</button> <a class="btn secondary" href="?route=export_module_record&record_id='.(int)$r['id'].'">Export CSV elementi</a></div>';
+  if($can)$body.='<div class="actions"><form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="apply_module_template"><input type="hidden" name="record_id" value="'.(int)$r['id'].'"><button class="btn secondary">Applica modello checklist</button></form>'.($module==='comunicazioni'&&!empty($r['class_id'])?'<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="snapshot_module_recipients"><input type="hidden" name="record_id" value="'.(int)$r['id'].'"><button class="btn secondary">Registra destinatari classe</button></form>':'').($module==='pagamenti'&&$r['amount_cents']!==null?'<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="generate_module_instalments"><input type="hidden" name="record_id" value="'.(int)$r['id'].'"><label>Rate<input type="number" name="instalments" min="1" max="24" value="3"></label><button class="btn secondary">Genera piano rate</button></form>':'').'</div>';
   if($can){$opts='';foreach(module_allowed_transitions($def,(string)$r['status']) as $st)$opts.='<option value="'.h($st).'"'.($r['status']===$st?' selected':'').'>'.h(module_status_label($st)).'</option>';
    $body.='<form method="post" class="inline-form mt-4">'.csrf_field().'<input type="hidden" name="action" value="update_module_status"><input type="hidden" name="module" value="'.h($module).'"><input type="hidden" name="record_id" value="'.(int)$r['id'].'"><label>Nuovo stato<select name="status">'.$opts.'</select></label><label>Nota workflow<input name="note" maxlength="500"></label><button class="btn primary">Aggiorna stato</button></form>';}
   $items=fetch_all($pdo,'SELECT i.*,s.first_name,s.last_name,p.first_name person_first,p.last_name person_last FROM '.table($config,'module_items').' i LEFT JOIN '.table($config,'students').' s ON s.id=i.student_id AND s.tenant_id=i.tenant_id LEFT JOIN '.table($config,'people').' p ON p.id=i.person_id AND p.tenant_id=i.tenant_id WHERE i.tenant_id=? AND i.record_id=? ORDER BY COALESCE(i.due_date,"9999-12-31"),i.id',[$tenant,$recordId]);
@@ -4376,6 +4472,7 @@ function handle_action(PDO $pdo, array $config, array $user, array $context): vo
             case 'add_module_item':{
                 $recordId=(int)($_POST['record_id']??0);$record=fetch_one($pdo,'SELECT * FROM '.table($config,'module_records').' WHERE tenant_id=? AND id=?',[$tenant,$recordId]);
                 if(!$record||!can_manage_module($context,(string)$record['module']))throw new ValidationException('Record non autorizzato.');
+                if($record['module']==='protocollo'&&in_array($record['status'],['registered','sent','archived'],true)&&!in_array((string)($_POST['item_type']??''),['pec','firma','conservazione','pubblicazione','accesso'],true))throw new ValidationException('Record di protocollo registrato: sono ammessi solo eventi PEC, firma, conservazione, pubblicazione o accesso.');
                 $module=(string)$record['module'];$itemType=(string)($_POST['item_type']??'');if(!isset(module_item_definitions($module)[$itemType]))throw new ValidationException('Tipo elemento non valido per questa area.');
                 $itemStatus=in_array($_POST['item_status']??'',['planned','active','completed'],true)?$_POST['item_status']:'planned';
                 $amount=trim((string)($_POST['item_amount']??''));if($amount!==''&&!is_numeric(str_replace(',','.',$amount)))throw new ValidationException('Importo elemento non valido.');$cents=$amount===''?null:(int)round(((float)str_replace(',','.',$amount))*100);if($cents!==null&&$cents<0)throw new ValidationException('Importo elemento non valido.');
@@ -4400,6 +4497,12 @@ function handle_action(PDO $pdo, array $config, array $user, array $context): vo
                 execute_sql($pdo,'UPDATE '.table($config,'module_items').' SET status=?,updated_at=? WHERE tenant_id=? AND record_id=? AND id=?',[$status,now(),$tenant,$recordId,(int)$item['id']]);
                 module_event($pdo,$config,$tenant,$recordId,'item_status_changed',(string)$record['status'],(string)$record['status'],(int)$user['id'],(string)$item['item_type'].':'.$status);
                 audit($pdo,$config,$tenant,(int)$user['id'],'module_item_status',(string)$record['module']);flash('Elemento verticale aggiornato.');redirect('?page=modules&module='.$record['module'].'&record_id='.$recordId);}
+            case 'apply_module_template': case 'snapshot_module_recipients': case 'generate_module_instalments':{
+                $recordId=(int)($_POST['record_id']??0);$record=fetch_one($pdo,'SELECT * FROM '.table($config,'module_records').' WHERE tenant_id=? AND id=?',[$tenant,$recordId]);
+                if(!$record||!can_manage_module($context,(string)$record['module']))throw new ValidationException('Record non disponibile per il ruolo attivo.');
+                $created=$action==='apply_module_template'?module_apply_template($pdo,$config,$record,(int)$user['id']):($action==='snapshot_module_recipients'?module_snapshot_recipients($pdo,$config,$record,(int)$user['id']):module_generate_instalments($pdo,$config,$record,(int)$user['id'],(int)($_POST['instalments']??0)));
+                audit($pdo,$config,$tenant,(int)$user['id'],$action,(string)$record['module'].':'.$created);
+                flash($created.' elementi creati.');redirect('?page=modules&module='.$record['module'].'&record_id='.$recordId);}
             case 'add_module_participant':{
                 $recordId=(int)($_POST['record_id']??0);$record=fetch_one($pdo,'SELECT * FROM '.table($config,'module_records').' WHERE tenant_id=? AND id=?',[$tenant,$recordId]);
                 if(!$record||!can_manage_module($context,(string)$record['module']))throw new ValidationException('Record non autorizzato.');
@@ -5117,6 +5220,27 @@ if($route==='module_attachment'){
     if(!is_file($path)||!hash_equals((string)$a['sha256'],hash_file('sha256',$path))){http_response_code(410);exit('Documento non disponibile o checksum non valido.');}
     audit($pdo,$config,(int)$context['tenant_id'],(int)$user['id'],'module_attachment_downloaded',(string)$record['module']);
     header('Content-Type: '.$a['mime_type']);header('Content-Length: '.filesize($path));header('Content-Disposition: attachment; filename="'.str_replace('"','',basename((string)$a['original_name'])).'"');header('X-Content-Type-Options: nosniff');header('Cache-Control: private, no-store');readfile($path);exit;
+}
+
+if($route==='export_module_record'){
+    if(!$context){http_response_code(403);exit('Export non autorizzato.');}
+    $record=module_record_for_user($pdo,$config,$user,$context,(int)($_GET['record_id']??0));
+    if(!$record){http_response_code(404);exit('Record non disponibile.');}
+    $rows=fetch_all($pdo,'SELECT * FROM '.table($config,'module_items').' WHERE tenant_id=? AND record_id=? ORDER BY COALESCE(due_date,"9999-12-31"),id',[(int)$context['tenant_id'],(int)$record['id']]);
+    audit($pdo,$config,(int)$context['tenant_id'],(int)$user['id'],'module_record_exported',(string)$record['module'].':'.count($rows));
+    header('Content-Type: text/csv; charset=utf-8');header('Content-Disposition: attachment; filename="jisshi-gestione-'.(int)$record['id'].'-elementi.csv"');header('Cache-Control: private, no-store');
+    $out=fopen('php://output','w');fputcsv($out,['modulo','tipo_record','titolo_record','stato_record','tipo_elemento','titolo_elemento','stato_elemento','inizio','fine','scadenza','importo_euro','quantita','unita','riferimento'],';');
+    foreach($rows as $r)fputcsv($out,array_map('csv_safe',[$record['module'],$record['record_type'],$record['title'],$record['status'],$r['item_type'],$r['title'],$r['status'],$r['starts_at'],$r['ends_at'],$r['due_date'],$r['amount_cents']!==null?number_format(((int)$r['amount_cents'])/100,2,'.',''):'',$r['quantity'],$r['unit'],$r['reference_code']]),';');
+    fclose($out);exit;
+}
+if($route==='diagnostics'){
+    require_superadmin($pdo,$config,$user);
+    $extensions=[];foreach(['pdo_mysql','mbstring','openssl','json','fileinfo','zip','curl'] as $e)$extensions[$e]=extension_loaded($e);
+    $storage=JISSHI_ROOT.'/jisshi-storage';
+    $data=['generated_at'=>now(),'version'=>JISSHI_VERSION,'php_version'=>PHP_VERSION,'https'=>is_https(),'extensions'=>$extensions,'storage_writable'=>is_dir($storage)&&is_writable($storage),'cron_mode'=>setting($pdo,$config,'cron_mode')?:($config['cron_mode']??'none'),'last_maintenance'=>setting($pdo,$config,'last_maintenance'),'libraries'=>['bootstrap'=>'5.3.9','bootstrap_icons'=>'1.13.2','external_assets'=>false],'limits'=>['penetration_test'=>'external_evidence_required','real_hosting'=>'external_evidence_required','accreditations'=>'external_evidence_required']];
+    audit($pdo,$config,null,(int)$user['id'],'diagnostics_exported',JISSHI_VERSION);
+    header('Content-Type: application/json; charset=utf-8');header('Content-Disposition: attachment; filename="jisshi-diagnostica.json"');header('Cache-Control: private, no-store');
+    echo json_encode($data,JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE);exit;
 }
 if($route==='export_modules'){
     if(!$context||!in_array($context['role'],['admin','secretary','teacher'],true)){http_response_code(403);exit('Export non autorizzato.');}

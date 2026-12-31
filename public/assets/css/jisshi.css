@@ -872,3 +872,8 @@ table th{background:#fbfbfd;color:var(--j-muted);font-weight:650}table td,table 
   table th{background:#2c2c2e}
 }
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+.completion-panel{margin:1rem 0;padding:1rem;border:1px solid var(--jisshi-border,#d9dee7);border-radius:16px;background:rgba(255,255,255,.72)}
+.completion-panel .progress-track{height:10px;border-radius:999px;background:#e8ecf3;overflow:hidden}
+.completion-panel .progress-track span{display:block;height:100%;background:#2563eb;border-radius:999px}
+@media(prefers-color-scheme:dark){.completion-panel{background:rgba(28,32,42,.72)}}
