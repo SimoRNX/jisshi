@@ -388,7 +388,7 @@ function layout(string $title, string $body, ?array $user = null, ?array $member
                 'classes' => ['Classi', 'building', '?page=classes'],
                 'people' => ['Persone', 'people', '?page=people'],
                 'grades' => ['Valutazioni', 'check-circle', '?page=grades'],
-                'communications' => ['Comunicazioni', 'journal-text', '?page=communications'],
+                'communications' => ['Avvisi', 'journal-text', '?page=communications'],
                 'colloqui' => ['Colloqui', 'people', '?page=colloqui'],
                 'admin' => ['Gestione', 'gear', '?page=admin'],
             ];
@@ -709,7 +709,11 @@ function dashboard_page(PDO $pdo, array $config, array $user, array $context): s
     $last = setting($pdo, $config, 'last_maintenance') ?: 'mai';
     $mode = setting($pdo, $config, 'cron_mode') ?: ($config['cron_mode'] ?? 'none');
     $modeLabel = ['none'=>'Automatica senza cron','cronjob'=>'cron-job.org','hosting'=>'Cron hosting'][$mode] ?? $mode;
-    $body .= '</article><article class="tile"><small>Manutenzione</small><strong class="text-value">'.h($modeLabel).'</strong><p>Ultima esecuzione: '.h($last).'</p></article></div>';
+    $body .= '</article>';
+    if (!in_array($context['role'], ['parent', 'student'], true)) {
+        $body .= '<article class="tile"><small>Manutenzione</small><strong class="text-value">'.h($modeLabel).'</strong><p>Ultima esecuzione: '.h($last).'</p></article>';
+    }
+    $body .= '</div>';
     $comms = fetch_all($pdo, 'SELECT * FROM '.table($config,'communications').' WHERE tenant_id=? ORDER BY created_at DESC LIMIT 20', [$tenant]);
     if($visibleClasses!==null)$comms=array_slice(array_values(array_filter($comms,fn($c)=>empty($c['class_id'])||in_array((int)$c['class_id'],$visibleClasses,true))),0,3);
     $body .= '<section class="section"><h2>Ultime comunicazioni</h2>';

@@ -202,14 +202,14 @@ button { cursor: pointer; }
   color: var(--j-brand-dark);
   font-weight: 800;
 }
-.context-summary strong, .context-summary span { display: block; }
+.context-summary > div strong, .context-summary > div span { display: block; }
 .context-summary strong {
   max-width: 42vw;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.context-summary span { color: var(--j-muted); font-size: 13px; }
+.context-summary > div span { color: var(--j-muted); font-size: 13px; }
 .context-form { margin-left: auto; }
 .context-form select {
   width: min(340px, 38vw);
@@ -436,6 +436,10 @@ thead th {
 tbody tr:last-child td { border-bottom: 0; }
 tbody tr:hover { background: #fbfcfe; }
 .row {
+  --bs-gutter-x: 0;
+  --bs-gutter-y: 0;
+  margin: 0;
+  flex-wrap: nowrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -443,6 +447,9 @@ tbody tr:hover { background: #fbfcfe; }
   padding: 16px 0;
   border-bottom: 1px solid var(--j-line);
 }
+.row > div { width: auto; max-width: none; padding-right: 0; padding-left: 0; }
+.row .btn, .row .pill { flex: 0 0 auto; width: auto; max-width: none; white-space: nowrap; }
+.row > div { min-width: 0; }
 .row:first-of-type { padding-top: 2px; }
 .row:last-child { border-bottom: 0; padding-bottom: 2px; }
 .row p { margin-bottom: 0; }
@@ -655,9 +662,9 @@ tbody tr:hover { background: #fbfcfe; }
   }
   .mobile-nav::-webkit-scrollbar { display: none; }
   .mobile-nav a {
-    min-width: 68px;
+    min-width: 60px;
     min-height: 56px;
-    flex: 1 0 68px;
+    flex: 1 0 60px;
     display: grid;
     place-items: center;
     align-content: center;
@@ -668,6 +675,7 @@ tbody tr:hover { background: #fbfcfe; }
     font-size: 11px;
     font-weight: 750;
     line-height: 1.1;
+    white-space: nowrap;
     text-align: center;
     text-decoration: none;
   }
@@ -705,3 +713,6 @@ tbody tr:hover { background: #fbfcfe; }
 .mt-4 { margin-top: 24px; }
 .mt-5 { margin-top: 30px; }
 .tag-list { display: flex; flex-wrap: wrap; gap: 7px; }
+
+/* Password toggle: azione secondaria compatta, non a tutta larghezza. */
+[data-password-toggle] { justify-self: start; min-height: 40px; padding: 6px 14px; font-size: 14px; }
