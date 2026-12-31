@@ -2,6 +2,13 @@
 
 Tutte le modifiche rilevanti di Jisshi sono documentate qui e nelle release GitHub.
 
+## Non rilasciato
+
+- Gestioni: workflow sequenziali, collegamenti strutturati, campi specifici per area, dettaglio record, partecipanti, presa visione/firma elettronica semplice, allegati protetti con checksum e storico eventi;
+- area libri di testo, biblioteca e comodato;
+- visibilità pubblicata limitata a studente/classe autorizzati e inclusione riservata;
+- export CSV gestioni controllato e audit download documenti.
+
 ## 0.4.1
 
 - elaborazione fonti ministeriali a blocchi con avanzamento automatico dopo un solo avvio: loop server-side entro budget sicuro, polling interfaccia con percentuale/record/tempo, ripresa tramite cron hosting, cron-job.org, manutenzione opportunistica o sessione, lock anti-duplicazione e stato persistente;

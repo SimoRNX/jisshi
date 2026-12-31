@@ -2,14 +2,19 @@
 
 L'area **Gestioni** raccoglie moduli tenant con workflow, stati, visibilità, ricerca, scadenze, importi, riferimenti, audit ed export controllati.
 
-Aree disponibili: segreteria e fascicoli; scrutini, esami e certificazioni; inclusione PEI/PDP/GLO; comunicazioni avanzate; didattica digitale; PCTO e orientamento; servizi scolastici; pagamenti e rette; protocollo e documenti; organi collegiali; personale; contabilità e inventario; report e API.
+Aree disponibili: segreteria e fascicoli; scrutini, esami e certificazioni; inclusione PEI/PDP/GLO; comunicazioni avanzate; didattica digitale; PCTO e orientamento; servizi scolastici; pagamenti e rette; protocollo e documenti; organi collegiali; personale; contabilità e inventario; libri/biblioteca/comodato; report e API.
 
 ## Controlli comuni
 
 - Isolamento tenant e autorizzazioni lato server per ruolo e modulo.
 - Stati specifici per area e pubblicazione controllata verso studente/famiglia.
 - Aree sensibili limitate ai ruoli autorizzati; minimizzazione dei dati e divieto operativo di inserire dati non necessari.
-- Audit di creazione e cambio stato senza contenuti sensibili.
+- Creazione sempre in bozza e transizioni di stato sequenziali controllate; annullamento/archiviazione e riapertura da archiviato sono espliciti.
+- Collegamenti strutturati a studente, classe, plesso e materia, validati nel tenant attivo; campi specifici per area salvati come metadati strutturati.
+- Dettaglio record con partecipanti, presa visione, firma elettronica semplice, documenti protetti con checksum/classificazione/retention e storico workflow.
+- Allegati conservati in storage non pubblico, massimo 10 MB, formati consentiti verificati dal contenuto e download solo dopo controllo permessi.
+- Inclusione forzata a visibilità riservata; record pubblicati visibili a famiglia/studente solo se collegati allo studente o alla classe autorizzata.
+- Audit di creazione, transizioni, partecipanti, firme, allegati, download ed export senza contenuti sensibili.
 - Report aggregati ed endpoint API sola lettura con token hashati, scope e tenant vincolato.
 - Integrazioni esterne predisposte ma non attive senza accreditamenti, contratti e verifiche completati.
 
@@ -29,6 +34,7 @@ Aree disponibili: segreteria e fascicoli; scrutini, esami e certificazioni; incl
 | Organi collegiali | convocazione, presenze, delibere, verbali, elezioni e pubblicazione |
 | Personale | ruoli ristretti, assenze/supplenze, graduatorie, compensi e sicurezza |
 | Contabilità | separazione compiti, bilancio, fatture SdI dopo attivazione, inventario |
+| Libri/biblioteca | adozioni, ISBN, elenchi classe, prestiti/comodato, copie, scadenze e restituzioni |
 | Report/API | aggregazione, minimizzazione, token hashati, scope, audit ed export controllati |
 
 La matrice descrive requisiti di prodotto e controlli verificabili; non costituisce dichiarazione di conformità normativa, accreditamento o certificazione.

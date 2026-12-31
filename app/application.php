@@ -130,7 +130,10 @@ function schema_sql(array $config): array {
         "CREATE TABLE IF NOT EXISTS {$t('colloqui_bookings')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, slot_id BIGINT UNSIGNED NOT NULL, guardian_id BIGINT UNSIGNED NOT NULL, student_id BIGINT UNSIGNED NOT NULL, UNIQUE KEY uq_booking_slot (tenant_id, slot_id), KEY idx_booking_guardian (guardian_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('jobs')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, type VARCHAR(80) NOT NULL, payload TEXT NULL, run_at DATETIME NOT NULL, status VARCHAR(30) NOT NULL DEFAULT 'pending', attempts INT NOT NULL DEFAULT 0, locked_until DATETIME NULL, last_error TEXT NULL, created_at DATETIME NOT NULL, KEY idx_jobs_due (status, run_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('login_attempts')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, identifier_hash CHAR(64) NOT NULL, ip_hash CHAR(64) NOT NULL, success TINYINT(1) NOT NULL DEFAULT 0, attempted_at DATETIME NOT NULL, KEY idx_login_identifier (identifier_hash, attempted_at), KEY idx_login_ip (ip_hash, attempted_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-        "CREATE TABLE IF NOT EXISTS {$t('module_records')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, module VARCHAR(60) NOT NULL, record_type VARCHAR(80) NOT NULL, title VARCHAR(220) NOT NULL, status VARCHAR(40) NOT NULL DEFAULT 'draft', visibility VARCHAR(30) NOT NULL DEFAULT 'staff', student_id BIGINT UNSIGNED NULL, class_id BIGINT UNSIGNED NULL, owner_id BIGINT UNSIGNED NULL, due_date DATE NULL, amount_cents BIGINT NULL, reference_code VARCHAR(120) NULL, details TEXT NULL, metadata TEXT NULL, search_name VARCHAR(300) NULL, created_by BIGINT UNSIGNED NULL, created_at DATETIME NOT NULL, updated_at DATETIME NULL, UNIQUE KEY uq_module_tenant_id (tenant_id,id), KEY idx_module_tenant (tenant_id,module,status,due_date), KEY idx_module_student (tenant_id,student_id,module), KEY idx_module_class (tenant_id,class_id,module), KEY idx_module_search (tenant_id,search_name)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS {$t('module_records')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, module VARCHAR(60) NOT NULL, record_type VARCHAR(80) NOT NULL, title VARCHAR(220) NOT NULL, status VARCHAR(40) NOT NULL DEFAULT 'draft', visibility VARCHAR(30) NOT NULL DEFAULT 'staff', student_id BIGINT UNSIGNED NULL, class_id BIGINT UNSIGNED NULL, campus_id BIGINT UNSIGNED NULL, subject_id BIGINT UNSIGNED NULL, person_id BIGINT UNSIGNED NULL, owner_id BIGINT UNSIGNED NULL, starts_at DATETIME NULL, ends_at DATETIME NULL, due_date DATE NULL, amount_cents BIGINT NULL, quantity DECIMAL(12,2) NULL, unit VARCHAR(40) NULL, reference_code VARCHAR(120) NULL, details TEXT NULL, metadata TEXT NULL, retention_until DATE NULL, search_name VARCHAR(300) NULL, created_by BIGINT UNSIGNED NULL, created_at DATETIME NOT NULL, updated_at DATETIME NULL, UNIQUE KEY uq_module_tenant_id (tenant_id,id), KEY idx_module_tenant (tenant_id,module,status,due_date), KEY idx_module_student (tenant_id,student_id,module), KEY idx_module_class (tenant_id,class_id,module), KEY idx_module_search (tenant_id,search_name)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS {$t('module_events')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, record_id BIGINT UNSIGNED NOT NULL, event_type VARCHAR(60) NOT NULL, status_from VARCHAR(40) NULL, status_to VARCHAR(40) NULL, actor_id BIGINT UNSIGNED NULL, note TEXT NULL, metadata TEXT NULL, created_at DATETIME NOT NULL, KEY idx_module_event_record (tenant_id,record_id,created_at), KEY idx_module_event_type (tenant_id,event_type,created_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS {$t('module_participants')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, record_id BIGINT UNSIGNED NOT NULL, identity_id BIGINT UNSIGNED NULL, person_id BIGINT UNSIGNED NULL, student_id BIGINT UNSIGNED NULL, participant_role VARCHAR(60) NOT NULL DEFAULT 'participant', can_view TINYINT(1) NOT NULL DEFAULT 1, acknowledged_at DATETIME NULL, signed_at DATETIME NULL, signature_method VARCHAR(60) NULL, created_by BIGINT UNSIGNED NULL, created_at DATETIME NOT NULL, UNIQUE KEY uq_module_participant_identity (tenant_id,record_id,identity_id,participant_role), KEY idx_module_participant_record (tenant_id,record_id), KEY idx_module_participant_identity (tenant_id,identity_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS {$t('module_attachments')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, record_id BIGINT UNSIGNED NOT NULL, original_name VARCHAR(255) NOT NULL, stored_name VARCHAR(120) NOT NULL UNIQUE, mime_type VARCHAR(120) NOT NULL, size_bytes BIGINT UNSIGNED NOT NULL, sha256 CHAR(64) NOT NULL, classification VARCHAR(40) NOT NULL DEFAULT 'internal', retention_until DATE NULL, created_by BIGINT UNSIGNED NULL, created_at DATETIME NOT NULL, KEY idx_module_attachment_record (tenant_id,record_id), KEY idx_module_attachment_retention (tenant_id,retention_until)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('identity_mfa')} (identity_id BIGINT UNSIGNED PRIMARY KEY, secret_encrypted TEXT NOT NULL, enabled TINYINT(1) NOT NULL DEFAULT 0, created_at DATETIME NOT NULL, updated_at DATETIME NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('api_tokens')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, name VARCHAR(120) NOT NULL, token_hash CHAR(64) NOT NULL UNIQUE, scopes VARCHAR(255) NOT NULL DEFAULT 'read', status VARCHAR(30) NOT NULL DEFAULT 'active', last_used_at DATETIME NULL, created_by BIGINT UNSIGNED NULL, created_at DATETIME NOT NULL, KEY idx_api_tenant (tenant_id,status)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('audit')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NULL, identity_id BIGINT UNSIGNED NULL, action VARCHAR(120) NOT NULL, details TEXT NULL, created_at DATETIME NOT NULL, KEY idx_audit_tenant (tenant_id, created_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
@@ -139,6 +142,7 @@ function schema_sql(array $config): array {
 
 function create_schema(PDO $pdo, array $config): void {
     foreach (schema_sql($config) as $sql) $pdo->exec($sql);
+    foreach ([['module_records','campus_id','BIGINT UNSIGNED NULL'],['module_records','subject_id','BIGINT UNSIGNED NULL'],['module_records','person_id','BIGINT UNSIGNED NULL'],['module_records','starts_at','DATETIME NULL'],['module_records','ends_at','DATETIME NULL'],['module_records','quantity','DECIMAL(12,2) NULL'],['module_records','unit','VARCHAR(40) NULL'],['module_records','retention_until','DATE NULL']] as [$tn,$col,$def]) if(!column_exists($pdo,$config,$tn,$col)) $pdo->exec('ALTER TABLE '.table($config,$tn).' ADD COLUMN `'.$col.'` '.$def);
     migrate_schema($pdo, $config);
 }
 
@@ -1082,9 +1086,9 @@ function select_options(array $rows,string $valueKey,string $labelKey,mixed $sel
     foreach($rows as $row)$html.='<option value="'.h($row[$valueKey]).'"'.((string)$row[$valueKey]===(string)$selected?' selected':'').'>'.h($row[$labelKey]).'</option>';
     return $html;
 }
-function tabs_html(string $pageName,string $current,array $tabs): string {
+function tabs_html(string $pageName,string $current,array $tabs,string $param='view'): string {
     $html='<nav class="tabs" aria-label="Sezioni">';
-    foreach($tabs as $key=>$label)$html.='<a href="?page='.h($pageName).'&view='.h($key).'"'.($key===$current?' class="active" aria-current="page"':'').'>'.h($label).'</a>';
+    foreach($tabs as $key=>$label)$html.='<a href="?page='.h($pageName).'&'.h($param).'='.h($key).'"'.($key===$current?' class="active" aria-current="page"':'').'>'.h($label).'</a>';
     return $html.'</nav>';
 }
 function registry_counts(PDO $pdo,array $config,int $tenantId): array {
@@ -2552,25 +2556,144 @@ function module_definitions(): array { return [
  'organi'=>['name'=>'Organi collegiali','types'=>['seduta','delibera','verbale','elezione','votazione','ptof'],'statuses'=>['draft','scheduled','approved','published','archived'],'roles'=>['admin','secretary','teacher'],'note'=>'Convocazioni, presenze, delibere, verbali e pubblicazione controllata.'],
  'personale'=>['name'=>'Personale','types'=>['presenza','assenza','supplenza','interpello','graduatoria','compenso','sicurezza'],'statuses'=>['draft','in_review','approved','completed','archived'],'roles'=>['admin','secretary'],'note'=>'Dati personali minimizzati, ruoli ristretti e audit.'],
  'contabilita'=>['name'=>'Contabilità e inventario','types'=>['bilancio','fattura','acquisto','inventario','magazzino','mandato'],'statuses'=>['draft','in_review','approved','paid','archived'],'roles'=>['admin','secretary'],'note'=>'SdI e conservazione predisposti; controlli contabili e separazione compiti.'],
+ 'libri'=>['name'=>'Libri, biblioteca e comodato','types'=>['adozione','elenco_classe','prestito','comodato','restituzione','inventario'],'statuses'=>['draft','in_review','approved','published','completed','archived'],'roles'=>['admin','secretary','teacher'],'note'=>'Adozioni, elenchi, prestiti e comodato con scadenze, responsabilità e restituzioni tracciate.'],
  'report'=>['name'=>'Report e API','types'=>['report','statistica','export','api_token','webhook'],'statuses'=>['draft','active','published','archived'],'roles'=>['admin','secretary'],'note'=>'Report aggregati, export controllati e API con token hashati e scope.'],
 ];}
 function can_manage_module(array $context,string $module): bool { $def=module_definitions()[$module]??null;return $def&&in_array($context['role'],$def['roles'],true); }
+function module_groups(): array { return [
+ 'Didattica e studenti'=>['esami','inclusione','comunicazioni','didattica','pcto','libri'],
+ 'Servizi e famiglie'=>['servizi','pagamenti'],
+ 'Amministrazione'=>['segreteria','protocollo','organi','personale','contabilita','report'],
+];}
+function module_field_definitions(string $module): array {
+ $f=[
+  'segreteria'=>[['outcome','Esito','text'],['channel','Canale','select',['sportello','online','pec','telefono']],['document_ref','Riferimento fascicolo','text']],
+  'esami'=>[['session','Sessione','text'],['outcome','Esito','select',['ammesso','non_ammesso','promosso','sospeso','diplomato','certificato']],['commission','Commissione/consiglio','text'],['credits','Crediti o punteggio','text']],
+  'inclusione'=>[['school_year','Anno scolastico','text'],['review_date','Data revisione','date'],['measures','Misure e obiettivi concordati','textarea'],['sharing_basis','Soggetti autorizzati alla condivisione','text']],
+  'comunicazioni'=>[['audience','Destinatari','text'],['channel','Canale','select',['bacheca','email','push','pec','cartaceo']],['acknowledgement_required','Presa visione richiesta','select',['no','si']]],
+  'didattica'=>[['learning_objective','Obiettivo di apprendimento','textarea'],['delivery_mode','Modalità','select',['presenza','online','mista','asincrona']],['feedback_due','Scadenza feedback','date']],
+  'pcto'=>[['host_organization','Soggetto ospitante','text'],['tutor','Tutor','text'],['planned_hours','Ore previste','number'],['completed_hours','Ore svolte','number'],['safety_training','Formazione sicurezza','select',['da_completare','completata','non_applicabile']]],
+  'servizi'=>[['service_point','Punto servizio/linea','text'],['diet_profile','Profilo dieta codificato','text'],['authorization','Autorizzazione/delega','select',['da_richiedere','richiesta','concessa','negata']]],
+  'pagamenti'=>[['payer_ref','Riferimento pagatore','text'],['instalment','Rata','text'],['payment_channel','Canale','select',['pago_in_rete','pagopa','carta','bonifico','contanti']],['reconciliation_ref','Riferimento riconciliazione','text']],
+  'protocollo'=>[['direction','Direzione','select',['entrata','uscita','interno']],['classification','Classificazione/titolario','text'],['counterparty','Mittente/destinatario','text'],['pec_receipt','Ricevuta PEC','select',['non_applicabile','accettazione','consegna','mancata_consegna']],['conservation_class','Classe conservazione','text']],
+  'organi'=>[['body','Organo','text'],['meeting_place','Luogo/modalità','text'],['quorum','Quorum/presenze','text'],['decision','Delibera/decisione','textarea']],
+  'personale'=>[['contract_type','Tipologia rapporto','text'],['absence_code','Codice assenza/permesso','text'],['replacement','Supplente/interpello','text'],['safety_course','Formazione sicurezza','select',['da_completare','completata','scaduta']]],
+  'contabilita'=>[['budget_chapter','Capitolo/aggregato','text'],['supplier_ref','Fornitore','text'],['cig','CIG/CUP','text'],['invoice_ref','Fattura/documento','text'],['inventory_code','Codice inventario','text']],
+  'libri'=>[['isbn','ISBN','text'],['publisher','Editore','text'],['adoption_year','Anno adozione','text'],['copy_code','Codice copia','text'],['condition','Stato copia','select',['nuovo','buono','usurato','danneggiato','smarrito']]],
+  'report'=>[['period','Periodo','text'],['aggregation','Aggregazione','select',['scuola','plesso','classe','materia','servizio']],['format','Formato','select',['csv','json','pdf','api']]],
+ ];
+ return $f[$module]??[];
+}
+function module_status_label(string $status): string { return ['draft'=>'Bozza','in_review'=>'In revisione','approved'=>'Approvato','published'=>'Pubblicato','archived'=>'Archiviato','scheduled'=>'Programmato','closed'=>'Chiuso','active'=>'Attivo','completed'=>'Completato','cancelled'=>'Annullato','issued'=>'Emesso','paid'=>'Pagato','overdue'=>'Scaduto','registered'=>'Registrato','sent'=>'Inviato'][$status]??ucfirst(str_replace('_',' ',$status)); }
+function module_allowed_transitions(array $def,string $current): array {
+ $statuses=$def['statuses'];$idx=array_search($current,$statuses,true);$allowed=[$current];
+ if($idx!==false&&isset($statuses[$idx+1]))$allowed[]=$statuses[$idx+1];
+ if(in_array('archived',$statuses,true)&&$current!=='archived')$allowed[]='archived';
+ if(in_array('cancelled',$statuses,true)&&!in_array($current,['completed','cancelled','archived'],true))$allowed[]='cancelled';
+ if($current==='archived'&&in_array('draft',$statuses,true))$allowed[]='draft';
+ return array_values(array_unique($allowed));
+}
+function module_metadata_from_post(string $module): array {
+ $meta=[];foreach(module_field_definitions($module) as $field){[$key,$label,$type]=$field;$value=trim((string)($_POST['meta_'.$key]??''));if($value==='')continue;
+  if($type==='select'&&!in_array($value,$field[3]??[],true))throw new ValidationException('Valore non valido per '.$label.'.');
+  if($type==='date')$value=valid_date($value,$label);
+  if($type==='number'&&!is_numeric(str_replace(',','.',$value)))throw new ValidationException('Valore numerico non valido per '.$label.'.');
+  $meta[$key]=mb_substr($value,0,$type==='textarea'?3000:255);}
+ return $meta;
+}
+function module_validate_link(PDO $pdo,array $config,int $tenant,string $tableName,mixed $value,string $label): ?int {
+ $id=(int)$value;if($id<=0)return null;
+ if(!fetch_one($pdo,'SELECT id FROM '.table($config,$tableName).' WHERE id=? AND tenant_id=?',[$id,$tenant]))throw new ValidationException($label.' non appartenente alla scuola attiva.');
+ return $id;
+}
+function module_event(PDO $pdo,array $config,int $tenant,int $recordId,string $type,?string $from,?string $to,int $actorId,string $note=''): void {
+ execute_sql($pdo,'INSERT INTO '.table($config,'module_events').' (tenant_id,record_id,event_type,status_from,status_to,actor_id,note,created_at) VALUES (?,?,?,?,?,?,?,?)',[$tenant,$recordId,$type,$from,$to,$actorId,mb_substr(trim($note),0,2000)?:null,now()]);
+}
+function module_can_view(PDO $pdo,array $config,array $user,array $context,array $record): bool {
+ if((int)$record['tenant_id']!==(int)$context['tenant_id'])return false;
+ if(can_manage_module($context,(string)$record['module']))return true;
+ $participant=fetch_one($pdo,'SELECT id FROM '.table($config,'module_participants').' WHERE tenant_id=? AND record_id=? AND identity_id=? AND can_view=1',[(int)$context['tenant_id'],(int)$record['id'],(int)$user['id']]);
+ if($participant)return true;
+ if($record['visibility']!=='published')return false;
+ if(!in_array($record['status'],['published','active','approved','completed','issued','paid','registered','sent'],true))return false;
+ if(empty($record['student_id'])&&empty($record['class_id']))return in_array($context['role'],['parent','student','teacher','secretary','admin'],true);
+ $visible=visible_student_ids($pdo,$config,$user,$context);
+ if(!empty($record['student_id']))return $visible===null||in_array((int)$record['student_id'],$visible,true);
+ if(!empty($record['class_id'])){
+   if($context['role']==='teacher')return (bool)fetch_one($pdo,'SELECT id FROM '.table($config,'assignments').' WHERE tenant_id=? AND class_id=? AND identity_id=? AND status=\'active\'',[(int)$context['tenant_id'],(int)$record['class_id'],(int)$user['id']]);
+   if($visible===null)return true;
+   if(!$visible)return false;
+   $marks=implode(',',array_fill(0,count($visible),'?'));
+   return (bool)fetch_one($pdo,'SELECT id FROM '.table($config,'students').' WHERE tenant_id=? AND class_id=? AND id IN ('.$marks.')',array_merge([(int)$context['tenant_id'],(int)$record['class_id']],$visible));
+ }
+ return false;
+}
+function module_record_for_user(PDO $pdo,array $config,array $user,array $context,int $recordId): ?array {
+ $record=fetch_one($pdo,'SELECT * FROM '.table($config,'module_records').' WHERE tenant_id=? AND id=?',[(int)$context['tenant_id'],$recordId]);
+ return $record&&module_can_view($pdo,$config,$user,$context,$record)?$record:null;
+}
+function module_attachment_dir(): string { $dir=JISSHI_ROOT.'/jisshi-storage/module-attachments';if(!is_dir($dir))mkdir($dir,0770,true);@file_put_contents($dir.'/.htaccess',"Require all denied\nDeny from all\n");@file_put_contents($dir.'/index.html','');return $dir; }
+function module_select_options(PDO $pdo,array $config,string $tableName,int $tenant,string $labelSql,string $empty): string {
+ $rows=fetch_all($pdo,'SELECT id,'.$labelSql.' label FROM '.table($config,$tableName).' WHERE tenant_id=? ORDER BY label LIMIT 500',[$tenant]);
+ $html='<option value="">'.h($empty).'</option>';foreach($rows as $r)$html.='<option value="'.(int)$r['id'].'">'.h($r['label']).'</option>';return $html;
+}
 function modules_page(PDO $pdo,array $config,array $user,array $context): string {
  $defs=module_definitions();$module=(string)($_GET['module']??'segreteria');if(!isset($defs[$module]))$module='segreteria';$def=$defs[$module];$tenant=(int)$context['tenant_id'];$can=can_manage_module($context,$module);
- $tabs=[];foreach($defs as $k=>$d)$tabs[$k]=$d['name'];
- $body=page_header($context,'Gestioni scolastiche','Area: '.$def['name'].' · '.$context['tenant_name']).tabs_html('modules',$module,$tabs,'module');
- $body.='<section class="section"><h2>'.h($def['name']).'</h2><p class="muted">'.h($def['note']).' Ogni record è isolato per tenant, ricercabile, auditato ed esportabile; stati e visibilità sono controllati lato server.</p>';
- if($can){$types='';foreach($def['types'] as $t)$types.='<option value="'.h($t).'">'.h(ucfirst(str_replace('_',' ',$t))).'</option>';$statuses='';foreach($def['statuses'] as $st)$statuses.='<option value="'.h($st).'">'.h($st).'</option>';
-  $body.='<form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="create_module_record"><input type="hidden" name="module" value="'.h($module).'"><label>Tipo<select name="record_type">'.$types.'</select></label><label>Titolo<input name="title" required maxlength="220"></label><label>Stato<select name="status">'.$statuses.'</select></label><label>Visibilità<select name="visibility"><option value="staff">Personale autorizzato</option><option value="published">Pubblicato a studente/famiglia</option><option value="restricted">Riservato</option></select></label><label>Scadenza<input type="date" name="due_date"></label><label>Importo euro<input type="number" step="0.01" min="0" name="amount"></label><label>Riferimento<input name="reference_code" maxlength="120"></label><label>Dettagli<textarea name="details" rows="3"></textarea></label></div><div class="actions"><span class="muted">Non inserire dati sanitari o sensibili non necessari.</span><button class="btn primary">Crea record</button></div></form>';}
- if($module==='report'&&$can)$body.='<form method="post" class="inline-form mt-4">'.csrf_field().'<input type="hidden" name="action" value="create_api_token"><label>Nome token API<input name="name" value="Reportistica"></label><button class="btn secondary">Crea token API sola lettura</button></form><p class="muted">Endpoint: <code>?route=api_modules</code> con header Authorization Bearer. Export CSV gestioni: <code>?route=export_modules</code>.</p>';
- $q=trim((string)($_GET['q']??''));$sql='SELECT * FROM '.table($config,'module_records').' WHERE tenant_id=? AND module=?';$params=[$tenant,$module];
- if(!$can){$sql.=' AND visibility="published" AND status IN ("published","active","approved","completed","issued","paid","registered","sent")';}
+ $groupTabs='';foreach(module_groups() as $group=>$keys){$groupTabs.='<div class="module-group"><strong>'.h($group).'</strong><nav class="tabs" aria-label="'.h($group).'">';foreach($keys as $k)$groupTabs.='<a href="?page=modules&module='.h($k).'"'.($k===$module?' class="active" aria-current="page"':'').'>'.h($defs[$k]['name']).'</a>';$groupTabs.='</nav></div>';}
+ $body=page_header($context,'Gestioni scolastiche','Area: '.$def['name'].' · '.$context['tenant_name']).$groupTabs;
+ $recordId=(int)($_GET['record_id']??0);
+ if($recordId>0){
+  $r=module_record_for_user($pdo,$config,$user,$context,$recordId);
+  if(!$r)return $body.'<section class="section"><h2>Record non disponibile</h2><p>Il record non esiste o non è visibile con il ruolo attivo.</p><a class="btn secondary" href="?page=modules&module='.h($module).'">Torna all’elenco</a></section>';
+  $module=(string)$r['module'];$def=$defs[$module];$can=can_manage_module($context,$module);$meta=json_decode((string)($r['metadata']??''),true);if(!is_array($meta))$meta=[];
+  $links=[];foreach([['students','student_id',"CONCAT(first_name,' ',last_name)"],['classes','class_id','name'],['campuses','campus_id','name'],['subjects','subject_id','name'],['people','person_id',"CONCAT(first_name,' ',last_name)"]] as [$tn,$col,$expr])if(!empty($r[$col])){$row=fetch_one($pdo,'SELECT '.$expr.' label FROM '.table($config,$tn).' WHERE tenant_id=? AND id=?',[$tenant,(int)$r[$col]]);if($row)$links[]=$row['label'];}
+  $body.='<section class="section print-area"><p><a href="?page=modules&module='.h($module).'">← '.h($def['name']).'</a></p><h2>'.h($r['title']).'</h2><p><span class="pill">'.h(module_status_label((string)$r['status'])).'</span> '.h(ucfirst(str_replace('_',' ',(string)$r['record_type']))).($links?' · '.h(implode(' · ',$links)):'').'</p>';
+  if(!empty($r['details']))$body.='<p>'.nl2br(h($r['details'])).'</p>';
+  $body.='<dl class="detail-grid"><div><dt>Periodo</dt><dd>'.h(trim((string)($r['starts_at']??'').' '.(string)($r['ends_at']??''))?:'—').'</dd></div><div><dt>Scadenza</dt><dd>'.h($r['due_date']??'—').'</dd></div><div><dt>Importo</dt><dd>'.($r['amount_cents']!==null?number_format(((int)$r['amount_cents'])/100,2,',','.') . ' €':'—').'</dd></div><div><dt>Quantità</dt><dd>'.h(trim((string)($r['quantity']??'').' '.(string)($r['unit']??''))?:'—').'</dd></div><div><dt>Riferimento</dt><dd>'.h($r['reference_code']??'—').'</dd></div><div><dt>Conservazione fino a</dt><dd>'.h($r['retention_until']??'—').'</dd></div></dl>';
+  if($meta){$body.='<h3>Dati strutturati</h3><dl class="detail-grid">';foreach(module_field_definitions($module) as $field)if(isset($meta[$field[0]]))$body.='<div><dt>'.h($field[1]).'</dt><dd>'.nl2br(h($meta[$field[0]])).'</dd></div>';$body.='</dl>';}
+  $body.='<div class="actions"><button class="btn secondary" type="button" data-print>Stampa / salva PDF</button></div>';
+  if($can){$opts='';foreach(module_allowed_transitions($def,(string)$r['status']) as $st)$opts.='<option value="'.h($st).'"'.($r['status']===$st?' selected':'').'>'.h(module_status_label($st)).'</option>';
+   $body.='<form method="post" class="inline-form mt-4">'.csrf_field().'<input type="hidden" name="action" value="update_module_status"><input type="hidden" name="module" value="'.h($module).'"><input type="hidden" name="record_id" value="'.(int)$r['id'].'"><label>Nuovo stato<select name="status">'.$opts.'</select></label><label>Nota workflow<input name="note" maxlength="500"></label><button class="btn primary">Aggiorna stato</button></form>';}
+  $participants=fetch_all($pdo,'SELECT p.*,i.name identity_name,s.first_name,s.last_name FROM '.table($config,'module_participants').' p LEFT JOIN '.table($config,'identities').' i ON i.id=p.identity_id LEFT JOIN '.table($config,'students').' s ON s.id=p.student_id AND s.tenant_id=p.tenant_id WHERE p.tenant_id=? AND p.record_id=? ORDER BY p.id',[$tenant,$recordId]);
+  $body.='<h3 class="mt-4">Partecipanti, presa visione e firme</h3><div class="table-wrap"><table><thead><tr><th>Soggetto</th><th>Ruolo</th><th>Presa visione</th><th>Firma</th><th>Azione</th></tr></thead><tbody>';
+  foreach($participants as $pt){$name=$pt['identity_name']?:trim((string)$pt['first_name'].' '.(string)$pt['last_name']);$mine=(int)($pt['identity_id']??0)===(int)$user['id'];
+   $body.='<tr><td>'.h($name?:'—').'</td><td>'.h($pt['participant_role']).'</td><td>'.h($pt['acknowledged_at']??'—').'</td><td>'.h(trim((string)($pt['signed_at']??'').' '.(string)($pt['signature_method']??''))?:'—').'</td><td>'.($mine?'<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="acknowledge_module"><input type="hidden" name="record_id" value="'.$recordId.'"><button class="btn secondary">Presa visione</button></form> <form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="sign_module"><input type="hidden" name="record_id" value="'.$recordId.'"><button class="btn secondary">Firma elettronica semplice</button></form>':'').'</td></tr>';}
+  if(!$participants)$body.='<tr><td colspan="5">Nessun partecipante collegato.</td></tr>';
+  $body.='</tbody></table></div>';
+  if($can){$identities=fetch_all($pdo,'SELECT DISTINCT i.id,i.name,i.email FROM '.table($config,'identities').' i JOIN '.table($config,'memberships').' m ON m.identity_id=i.id AND m.tenant_id=? AND m.status=\'active\' ORDER BY i.name LIMIT 500',[$tenant]);$opts='<option value="">Seleziona utente</option>';foreach($identities as $i)$opts.='<option value="'.(int)$i['id'].'">'.h($i['name'].' · '.$i['email']).'</option>';
+   $body.='<form method="post" class="inline-form mt-3">'.csrf_field().'<input type="hidden" name="action" value="add_module_participant"><input type="hidden" name="record_id" value="'.$recordId.'"><label>Utente<select name="identity_id" required>'.$opts.'</select></label><label>Ruolo nel procedimento<input name="participant_role" value="partecipante" maxlength="60" required></label><button class="btn secondary">Aggiungi partecipante</button></form>';}
+  $attachments=fetch_all($pdo,'SELECT * FROM '.table($config,'module_attachments').' WHERE tenant_id=? AND record_id=? ORDER BY created_at DESC',[$tenant,$recordId]);
+  $body.='<h3 class="mt-4">Documenti ed evidenze</h3><ul class="clean-list">';
+  foreach($attachments as $a)$body.='<li><a href="?route=module_attachment&id='.(int)$a['id'].'">'.h($a['original_name']).'</a> <span class="muted">'.h($a['classification']).' · '.number_format(((int)$a['size_bytes'])/1024,1,',','.').' KB · SHA-256 '.h(substr((string)$a['sha256'],0,12)).'…</span></li>';
+  if(!$attachments)$body.='<li class="muted">Nessun documento allegato.</li>';
+  $body.='</ul>';
+  if($can)$body.='<form method="post" enctype="multipart/form-data" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="upload_module_attachment"><input type="hidden" name="record_id" value="'.$recordId.'"><label>Documento<input type="file" name="attachment" required accept=".pdf,.png,.jpg,.jpeg,.txt,.csv,.docx,.xlsx,.odt,.ods"></label><label>Classificazione<select name="classification"><option value="internal">Interno</option><option value="restricted">Riservato</option><option value="published">Pubblicabile</option></select></label><label>Conservazione fino a<input type="date" name="retention_until"></label><button class="btn secondary">Carica documento</button></form><p class="muted">Massimo 10 MB. I file sono conservati fuori dall’area pubblica e scaricabili solo dopo controllo permessi.</p>';
+  $events=fetch_all($pdo,'SELECT e.*,i.name actor_name FROM '.table($config,'module_events').' e LEFT JOIN '.table($config,'identities').' i ON i.id=e.actor_id WHERE e.tenant_id=? AND e.record_id=? ORDER BY e.created_at DESC,e.id DESC LIMIT 100',[$tenant,$recordId]);
+  $body.='<h3 class="mt-4">Storico workflow</h3><ol class="timeline">';
+  foreach($events as $e)$body.='<li><strong>'.h($e['event_type']).'</strong> <span class="muted">'.h($e['created_at']).' · '.h($e['actor_name']??'Sistema').'</span>'.($e['status_from']||$e['status_to']?'<br>'.h(module_status_label((string)$e['status_from'])).' → '.h(module_status_label((string)$e['status_to'])):'').($e['note']?'<br>'.h($e['note']):'').'</li>';
+  if(!$events)$body.='<li class="muted">Nessun evento registrato.</li>';
+  return $body.'</ol></section>';
+ }
+ $body.='<section class="section"><h2>'.h($def['name']).'</h2><p class="muted">'.h($def['note']).' Record isolati per tenant, collegabili a studente/classe/plesso/materia, con workflow, partecipanti, documenti, storico ed export controllato.</p>';
+ if($can){$types='';foreach($def['types'] as $t)$types.='<option value="'.h($t).'">'.h(ucfirst(str_replace('_',' ',$t))).'</option>';
+  $body.='<details><summary><strong>Nuovo record</strong></summary><form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="create_module_record"><input type="hidden" name="module" value="'.h($module).'"><label>Tipo<select name="record_type">'.$types.'</select></label><label>Titolo<input name="title" required maxlength="220"></label><label>Visibilità<select name="visibility"><option value="staff">Personale autorizzato</option><option value="published">Pubblicato a destinatari</option><option value="restricted"'.($module==='inclusione'?' selected':'').'>Riservato</option></select></label><label>Studente<select name="student_id">'.module_select_options($pdo,$config,'students',$tenant,"CONCAT(last_name,' ',first_name)",'Nessuno').'</select></label><label>Classe<select name="class_id">'.module_select_options($pdo,$config,'classes',$tenant,'name','Nessuna').'</select></label><label>Plesso<select name="campus_id">'.module_select_options($pdo,$config,'campuses',$tenant,'name','Nessuno').'</select></label><label>Materia<select name="subject_id">'.module_select_options($pdo,$config,'subjects',$tenant,'name','Nessuna').'</select></label><label>Inizio<input type="datetime-local" name="starts_at"></label><label>Fine<input type="datetime-local" name="ends_at"></label><label>Scadenza<input type="date" name="due_date"></label><label>Importo euro<input type="number" step="0.01" min="0" name="amount"></label><label>Quantità<input type="number" step="0.01" min="0" name="quantity"></label><label>Unità<input name="unit" maxlength="40" placeholder="ore, copie, pasti"></label><label>Riferimento<input name="reference_code" maxlength="120"></label><label>Conservazione fino a<input type="date" name="retention_until"></label>';
+  foreach(module_field_definitions($module) as $field){[$key,$label,$type]=$field;if($type==='select'){$opts='';foreach($field[3] as $o)$opts.='<option value="'.h($o).'">'.h(ucfirst(str_replace('_',' ',$o))).'</option>';$body.='<label>'.h($label).'<select name="meta_'.h($key).'"><option value="">—</option>'.$opts.'</select></label>';}elseif($type==='textarea')$body.='<label>'.h($label).'<textarea name="meta_'.h($key).'" rows="3"></textarea></label>';else $body.='<label>'.h($label).'<input type="'.h($type).'" name="meta_'.h($key).'"></label>';}
+  $body.='<label>Dettagli<textarea name="details" rows="3"></textarea></label></div><div class="actions"><span class="muted">Inserire solo dati necessari; per inclusione e salute usare codici e misure, non diagnosi non necessarie.</span><button class="btn primary">Crea record in bozza</button></div></form></details>';}
+ if($module==='report'&&$can)$body.='<form method="post" class="inline-form mt-4">'.csrf_field().'<input type="hidden" name="action" value="create_api_token"><label>Nome token API<input name="name" value="Reportistica"></label><label>Scope<select name="scopes"><option value="read">Lettura gestioni</option><option value="read,reports">Lettura e report aggregati</option></select></label><button class="btn secondary">Crea token API sola lettura</button></form><p class="muted">Endpoint: <code>?route=api_modules</code> con header Authorization Bearer. Export CSV gestioni: <code>?route=export_modules</code>.</p>';
+ $q=trim((string)($_GET['q']??''));$status=(string)($_GET['status']??'');$type=(string)($_GET['record_type']??'');
+ $sql='SELECT * FROM '.table($config,'module_records').' WHERE tenant_id=? AND module=?';$params=[$tenant,$module];
+ if(in_array($status,$def['statuses'],true)){$sql.=' AND status=?';$params[]=$status;}
+ if(in_array($type,$def['types'],true)){$sql.=' AND record_type=?';$params[]=$type;}
  if($q!==''){$sql.=' AND search_name LIKE ?';$params[]='%'.normalize_search($q).'%';}
- $rows=fetch_all($pdo,$sql.' ORDER BY COALESCE(due_date,"9999-12-31"),created_at DESC LIMIT 100',$params);
- $body.='<form method="get" class="inline-form mt-4"><input type="hidden" name="page" value="modules"><input type="hidden" name="module" value="'.h($module).'"><label>Cerca<input name="q" value="'.h($q).'"></label><button class="btn secondary">Cerca</button></form><div class="table-wrap mt-3"><table><thead><tr><th>Tipo</th><th>Titolo</th><th>Stato</th><th>Scadenza</th><th>Importo</th><th>Riferimento</th><th>Azione</th></tr></thead><tbody>';
- foreach($rows as $r){$opts='';foreach($def['statuses'] as $st)$opts.='<option value="'.h($st).'"'.($r['status']===$st?' selected':'').'>'.h($st).'</option>';
-  $body.='<tr><td>'.h($r['record_type']).'</td><td><strong>'.h($r['title']).'</strong><div class="meta">'.h(mb_substr((string)$r['details'],0,160)).'</div></td><td><span class="pill">'.h($r['status']).'</span></td><td>'.h($r['due_date']??'').'</td><td>'.($r['amount_cents']!==null?number_format(((int)$r['amount_cents'])/100,2,',','.'):'').'</td><td>'.h($r['reference_code']??'').'</td><td>'.($can?'<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="update_module_status"><input type="hidden" name="module" value="'.h($module).'"><input type="hidden" name="record_id" value="'.(int)$r['id'].'"><select name="status">'.$opts.'</select><button class="btn secondary">Aggiorna</button></form>':'').'</td></tr>';}
- if(!$rows)$body.='<tr><td colspan="7">Nessun record presente in questa area.</td></tr>';
+ $all=fetch_all($pdo,$sql.' ORDER BY COALESCE(due_date,"9999-12-31"),created_at DESC LIMIT 500',$params);
+ $rows=array_values(array_filter($all,fn($r)=>module_can_view($pdo,$config,$user,$context,$r)));
+ [$page,$perPage,$offset]=pagination_params();$total=count($rows);$rows=array_slice($rows,$offset,$perPage);
+ $statusOpts='<option value="">Tutti gli stati</option>';foreach($def['statuses'] as $st)$statusOpts.='<option value="'.h($st).'"'.($status===$st?' selected':'').'>'.h(module_status_label($st)).'</option>';
+ $typeOpts='<option value="">Tutti i tipi</option>';foreach($def['types'] as $t)$typeOpts.='<option value="'.h($t).'"'.($type===$t?' selected':'').'>'.h(ucfirst(str_replace('_',' ',$t))).'</option>';
+ $body.='<form method="get" class="toolbar mt-4" role="search"><input type="hidden" name="page" value="modules"><input type="hidden" name="module" value="'.h($module).'"><label>Cerca<input name="q" value="'.h($q).'"></label><label>Stato<select name="status">'.$statusOpts.'</select></label><label>Tipo<select name="record_type">'.$typeOpts.'</select></label><button class="btn secondary">Filtra</button></form>'.pagination_html('modules',$total,$page,$perPage,['module'=>$module,'q'=>$q,'status'=>$status,'record_type'=>$type]);
+ $body.='<div class="table-wrap mt-3"><table><thead><tr><th>Tipo</th><th>Titolo</th><th>Stato</th><th>Scadenza</th><th>Importo/quantità</th><th>Riferimento</th></tr></thead><tbody>';
+ foreach($rows as $r)$body.='<tr><td>'.h(ucfirst(str_replace('_',' ',(string)$r['record_type']))).'</td><td><a href="?page=modules&module='.h($module).'&record_id='.(int)$r['id'].'"><strong>'.h($r['title']).'</strong></a><div class="meta">'.h(mb_substr((string)$r['details'],0,160)).'</div></td><td><span class="pill">'.h(module_status_label((string)$r['status'])).'</span></td><td>'.h($r['due_date']??'').'</td><td>'.($r['amount_cents']!==null?number_format(((int)$r['amount_cents'])/100,2,',','.') . ' €':h(trim((string)($r['quantity']??'').' '.(string)($r['unit']??'')))).'</td><td>'.h($r['reference_code']??'').'</td></tr>';
+ if(!$rows)$body.='<tr><td colspan="6">Nessun record visibile in questa area.</td></tr>';
  return $body.'</tbody></table></div></section>';
 }
 function totp_code(string $secret,int $time): string { $key='';$alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';$buffer=0;$bits=0;foreach(str_split(strtoupper($secret)) as $c){$pos=strpos($alphabet,$c);if($pos===false)continue;$buffer=($buffer<<5)|$pos;$bits+=5;if($bits>=8){$bits-=8;$key.=chr(($buffer>>$bits)&255);}}$counter=pack('J',intdiv($time,30));$hash=hash_hmac('sha1',$counter,$key,true);$offset=ord($hash[19])&15;$code=((ord($hash[$offset])&127)<<24)|((ord($hash[$offset+1])&255)<<16)|((ord($hash[$offset+2])&255)<<8)|(ord($hash[$offset+3])&255);return str_pad((string)($code%1000000),6,'0',STR_PAD_LEFT); }
@@ -3195,6 +3318,8 @@ function handle_platform_action(PDO $pdo, array $config, array $user): void {
     } catch(ValidationException $e){
         if($pdo->inTransaction())$pdo->rollBack();
         flash($e->getMessage(),'error'); redirect('?page=platform');
+        if($pdo->inTransaction())$pdo->rollBack();
+        flash($e->getMessage(),'error'); redirect(str_contains($action,'module')?'?page=modules&module='.urlencode((string)($_POST['module']??'segreteria')):'?page=dashboard');
     } catch(Throwable $e){
         if($pdo->inTransaction())$pdo->rollBack();
         error_log('Jisshi platform action failed: '.get_class($e));
@@ -3838,35 +3963,82 @@ function handle_action(PDO $pdo, array $config, array $user, array $context): vo
             case 'disable_mfa':{ $mfa=mfa_secret($pdo,$config,(int)$user['id']);if(!$mfa||!totp_verify($mfa['secret'],(string)($_POST['mfa_code']??'')))throw new ValidationException('Codice MFA non valido.');
                 execute_sql($pdo,'UPDATE '.table($config,'identity_mfa').' SET enabled=0,updated_at=? WHERE identity_id=?',[now(),(int)$user['id']]);audit($pdo,$config,$tenant,(int)$user['id'],'mfa_disabled','');flash('MFA disattivata.');redirect('?page=security');}
             case 'create_api_token':{ if(!in_array($context['role'],['admin','secretary'],true))throw new ValidationException('Token API riservati ad amministrazione e segreteria.');
-                $raw=bin2hex(random_bytes(32));execute_sql($pdo,'INSERT INTO '.table($config,'api_tokens').' (tenant_id,name,token_hash,scopes,status,created_by,created_at) VALUES (?,?,?,?,?,?,?)',[$tenant,trim((string)($_POST['name']??'API'))?:'API',hash('sha256',$raw),'read','active',(int)$user['id'],now()]);
+                $raw=bin2hex(random_bytes(32));execute_sql($pdo,'INSERT INTO '.table($config,'api_tokens').' (tenant_id,name,token_hash,scopes,status,created_by,created_at) VALUES (?,?,?,?,?,?,?)',[$tenant,trim((string)($_POST['name']??'API'))?:'API',hash('sha256',$raw),in_array($_POST['scopes']??'',['read','read,reports'],true)?$_POST['scopes']:'read','active',(int)$user['id'],now()]);
                 $_SESSION['api_token_once']=$raw;audit($pdo,$config,$tenant,(int)$user['id'],'api_token_created','');flash('Token API creato: copialo ora, non verrà mostrato di nuovo: '.$raw);redirect('?page=modules&module=report');}
             case 'create_module_record':{
                 $module=(string)($_POST['module']??'');$defs=module_definitions();if(!isset($defs[$module])||!can_manage_module($context,$module))throw new ValidationException('Modulo non autorizzato.');
-                $type=(string)($_POST['record_type']??'');$status=(string)($_POST['status']??'draft');$title=trim((string)($_POST['title']??''));
-                if(!in_array($type,$defs[$module]['types'],true)||!in_array($status,$defs[$module]['statuses'],true)||$title==='')throw new ValidationException('Dati record non validi.');
-                $amount=trim((string)($_POST['amount']??''));$cents=$amount===''?null:(int)round(((float)str_replace(',','.',$amount))*100);
-                execute_sql($pdo,'INSERT INTO '.table($config,'module_records').' (tenant_id,module,record_type,title,status,visibility,due_date,amount_cents,reference_code,details,search_name,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',[$tenant,$module,$type,$title,$status,in_array($_POST['visibility']??'',['staff','published','restricted'],true)?$_POST['visibility']:'staff',$_POST['due_date']?:null,$cents,trim((string)($_POST['reference_code']??''))?:null,trim((string)($_POST['details']??''))?:null,normalize_search($title.' '.$type.' '.($_POST['reference_code']??'')), (int)$user['id'],now(),now()]);
-                audit($pdo,$config,$tenant,(int)$user['id'],'module_record_created',$module.':'.$type);flash('Record creato in '.$defs[$module]['name'].'.');redirect('?page=modules&module='.$module);}
+                $type=(string)($_POST['record_type']??'');$title=clean_text($_POST['title']??'',220,'Titolo');
+                if(!in_array($type,$defs[$module]['types'],true))throw new ValidationException('Tipo record non valido.');
+                $amount=trim((string)($_POST['amount']??''));if($amount!==''&&!is_numeric(str_replace(',','.',$amount)))throw new ValidationException('Importo non valido.');$cents=$amount===''?null:(int)round(((float)str_replace(',','.',$amount))*100);if($cents!==null&&$cents<0)throw new ValidationException('Importo non valido.');
+                $quantity=trim((string)($_POST['quantity']??''));if($quantity!==''&&!is_numeric(str_replace(',','.',$quantity)))throw new ValidationException('Quantità non valida.');
+                $starts=trim((string)($_POST['starts_at']??''));$ends=trim((string)($_POST['ends_at']??''));
+                $starts=$starts?date('Y-m-d H:i:s',strtotime($starts)?:throw new ValidationException('Data inizio non valida.')):null;
+                $ends=$ends?date('Y-m-d H:i:s',strtotime($ends)?:throw new ValidationException('Data fine non valida.')):null;
+                if($starts&&$ends&&$ends<$starts)throw new ValidationException('La fine precede l’inizio.');
+                $visibility=in_array($_POST['visibility']??'',['staff','published','restricted'],true)?$_POST['visibility']:'staff';
+                if($module==='inclusione'&&$visibility==='published')$visibility='restricted';
+                $meta=module_metadata_from_post($module);
+                $pdo->beginTransaction();
+                execute_sql($pdo,'INSERT INTO '.table($config,'module_records').' (tenant_id,module,record_type,title,status,visibility,student_id,class_id,campus_id,subject_id,starts_at,ends_at,due_date,amount_cents,quantity,unit,reference_code,details,metadata,retention_until,search_name,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                 [$tenant,$module,$type,$title,'draft',$visibility,module_validate_link($pdo,$config,$tenant,'students',$_POST['student_id']??0,'Studente'),module_validate_link($pdo,$config,$tenant,'classes',$_POST['class_id']??0,'Classe'),module_validate_link($pdo,$config,$tenant,'campuses',$_POST['campus_id']??0,'Plesso'),module_validate_link($pdo,$config,$tenant,'subjects',$_POST['subject_id']??0,'Materia'),$starts,$ends,optional_date($_POST['due_date']??'','Scadenza'),$cents,$quantity===''?null:(float)str_replace(',','.',$quantity),clean_text($_POST['unit']??'',40,'Unità',false)?:null,clean_text($_POST['reference_code']??'',120,'Riferimento',false)?:null,clean_text($_POST['details']??'',5000,'Dettagli',false)?:null,json_encode($meta,JSON_UNESCAPED_UNICODE),optional_date($_POST['retention_until']??'','Conservazione'),normalize_search($title.' '.$type.' '.($_POST['reference_code']??'')), (int)$user['id'],now(),now()]);
+                $recordId=(int)$pdo->lastInsertId();module_event($pdo,$config,$tenant,$recordId,'created',null,'draft',(int)$user['id']);
+                audit($pdo,$config,$tenant,(int)$user['id'],'module_record_created',$module.':'.$type);$pdo->commit();flash('Record creato in bozza in '.$defs[$module]['name'].'.');redirect('?page=modules&module='.$module.'&record_id='.$recordId);}
             case 'update_module_status':{
-                $module=(string)($_POST['module']??'');$defs=module_definitions();if(!isset($defs[$module])||!can_manage_module($context,$module))throw new ValidationException('Modulo non autorizzato.');
-                $status=(string)($_POST['status']??'');if(!in_array($status,$defs[$module]['statuses'],true))throw new ValidationException('Stato non valido.');
-                execute_sql($pdo,'UPDATE '.table($config,'module_records').' SET status=?,updated_at=? WHERE tenant_id=? AND module=? AND id=?',[$status,now(),$tenant,$module,(int)($_POST['record_id']??0)]);
-                audit($pdo,$config,$tenant,(int)$user['id'],'module_record_status',$module.':'.$status);flash('Stato record aggiornato.');redirect('?page=modules&module='.$module);}
+                $recordId=(int)($_POST['record_id']??0);$record=fetch_one($pdo,'SELECT * FROM '.table($config,'module_records').' WHERE tenant_id=? AND id=?',[$tenant,$recordId]);
+                if(!$record||!can_manage_module($context,(string)$record['module']))throw new ValidationException('Record non autorizzato.');
+                $module=(string)$record['module'];$defs=module_definitions();$status=(string)($_POST['status']??'');
+                if(!in_array($status,module_allowed_transitions($defs[$module],(string)$record['status']),true))throw new ValidationException('Transizione di stato non consentita da '.module_status_label((string)$record['status']).'.');
+                $pdo->beginTransaction();execute_sql($pdo,'UPDATE '.table($config,'module_records').' SET status=?,updated_at=? WHERE tenant_id=? AND id=?',[$status,now(),$tenant,$recordId]);
+                module_event($pdo,$config,$tenant,$recordId,'status_changed',(string)$record['status'],$status,(int)$user['id'],(string)($_POST['note']??''));
+                audit($pdo,$config,$tenant,(int)$user['id'],'module_record_status',$module.':'.$status);$pdo->commit();flash('Stato record aggiornato.');redirect('?page=modules&module='.$module.'&record_id='.$recordId);}
+            case 'add_module_participant':{
+                $recordId=(int)($_POST['record_id']??0);$record=fetch_one($pdo,'SELECT * FROM '.table($config,'module_records').' WHERE tenant_id=? AND id=?',[$tenant,$recordId]);
+                if(!$record||!can_manage_module($context,(string)$record['module']))throw new ValidationException('Record non autorizzato.');
+                $identityId=(int)($_POST['identity_id']??0);
+                if(!fetch_one($pdo,'SELECT id FROM '.table($config,'memberships').' WHERE tenant_id=? AND identity_id=? AND status=\'active\'',[$tenant,$identityId]))throw new ValidationException('Utente non collegato alla scuola attiva.');
+                $role=clean_text($_POST['participant_role']??'partecipante',60,'Ruolo partecipante');
+                execute_sql($pdo,'INSERT INTO '.table($config,'module_participants').' (tenant_id,record_id,identity_id,participant_role,can_view,created_by,created_at) VALUES (?,?,?,?,1,?,?) ON DUPLICATE KEY UPDATE can_view=1',[$tenant,$recordId,$identityId,$role,(int)$user['id'],now()]);
+                module_event($pdo,$config,$tenant,$recordId,'participant_added',(string)$record['status'],(string)$record['status'],(int)$user['id'],$role);
+                audit($pdo,$config,$tenant,(int)$user['id'],'module_participant_added',(string)$record['module']);flash('Partecipante aggiunto.');redirect('?page=modules&module='.$record['module'].'&record_id='.$recordId);}
+            case 'acknowledge_module': case 'sign_module':{
+                $recordId=(int)($_POST['record_id']??0);$record=module_record_for_user($pdo,$config,$user,$context,$recordId);if(!$record)throw new ValidationException('Record non disponibile.');
+                $participant=fetch_one($pdo,'SELECT * FROM '.table($config,'module_participants').' WHERE tenant_id=? AND record_id=? AND identity_id=?',[$tenant,$recordId,(int)$user['id']]);
+                if(!$participant)throw new ValidationException('Presa visione/firma riservata ai partecipanti collegati.');
+                if($action==='acknowledge_module')execute_sql($pdo,'UPDATE '.table($config,'module_participants').' SET acknowledged_at=COALESCE(acknowledged_at,?) WHERE id=? AND tenant_id=?',[now(),(int)$participant['id'],$tenant]);
+                else execute_sql($pdo,'UPDATE '.table($config,'module_participants').' SET signed_at=COALESCE(signed_at,?),signature_method=\'firma_elettronica_semplice\' WHERE id=? AND tenant_id=?',[now(),(int)$participant['id'],$tenant]);
+                module_event($pdo,$config,$tenant,$recordId,$action==='acknowledge_module'?'acknowledged':'signed',(string)$record['status'],(string)$record['status'],(int)$user['id']);
+                audit($pdo,$config,$tenant,(int)$user['id'],$action,(string)$record['module']);flash($action==='acknowledge_module'?'Presa visione registrata.':'Firma elettronica semplice registrata.');redirect('?page=modules&module='.$record['module'].'&record_id='.$recordId);}
+            case 'upload_module_attachment':{
+                $recordId=(int)($_POST['record_id']??0);$record=fetch_one($pdo,'SELECT * FROM '.table($config,'module_records').' WHERE tenant_id=? AND id=?',[$tenant,$recordId]);
+                if(!$record||!can_manage_module($context,(string)$record['module']))throw new ValidationException('Record non autorizzato.');
+                if(empty($_FILES['attachment']['tmp_name'])||!is_uploaded_file($_FILES['attachment']['tmp_name'])||($_FILES['attachment']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK)throw new ValidationException('Documento non ricevuto.');
+                $size=(int)($_FILES['attachment']['size']??0);if($size<=0||$size>10*1024*1024)throw new ValidationException('Documento troppo grande: massimo 10 MB.');
+                $mime=(new finfo(FILEINFO_MIME_TYPE))->file($_FILES['attachment']['tmp_name'])?:'application/octet-stream';
+                $allowed=['application/pdf','image/png','image/jpeg','text/plain','text/csv','application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.oasis.opendocument.text','application/vnd.oasis.opendocument.spreadsheet'];
+                if(!in_array($mime,$allowed,true))throw new ValidationException('Formato documento non consentito.');
+                $original=mb_substr(basename((string)($_FILES['attachment']['name']??'documento')),0,255);$stored=bin2hex(random_bytes(16)).'.bin';$dir=module_attachment_dir();
+                if(!move_uploaded_file($_FILES['attachment']['tmp_name'],$dir.'/'.$stored))throw new ValidationException('Salvataggio documento non riuscito.');
+                @chmod($dir.'/'.$stored,0600);$sha=hash_file('sha256',$dir.'/'.$stored);
+                execute_sql($pdo,'INSERT INTO '.table($config,'module_attachments').' (tenant_id,record_id,original_name,stored_name,mime_type,size_bytes,sha256,classification,retention_until,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',[$tenant,$recordId,$original,$stored,$mime,$size,$sha,in_array($_POST['classification']??'',['internal','restricted','published'],true)?$_POST['classification']:'internal',optional_date($_POST['retention_until']??'','Conservazione'),(int)$user['id'],now()]);
+                module_event($pdo,$config,$tenant,$recordId,'attachment_added',(string)$record['status'],(string)$record['status'],(int)$user['id'],$original);
+                audit($pdo,$config,$tenant,(int)$user['id'],'module_attachment_added',(string)$record['module']);flash('Documento caricato e verificato con checksum.');redirect('?page=modules&module='.$record['module'].'&record_id='.$recordId);}
             default:
-                throw new ValidationException('Azione piattaforma non riconosciuta.');
+                throw new ValidationException('Azione non riconosciuta.');
         }
     } catch(ValidationException $e){
+        if($pdo->inTransaction())$pdo->rollBack();
+        flash($e->getMessage(),'error'); redirect(str_contains($action,'module')?'?page=modules&module='.urlencode((string)($_POST['module']??'segreteria')):'?page=dashboard');
         if($pdo->inTransaction())$pdo->rollBack();
         flash($e->getMessage(),'error'); redirect('?page=platform');
     } catch(Throwable $e){
         if($pdo->inTransaction())$pdo->rollBack();
-        error_log('Jisshi platform action failed: '.get_class($e));
-        flash('Operazione non riuscita. Riprova o controlla i dati inseriti.','error'); redirect('?page=platform');
+        error_log('Jisshi tenant action failed: '.get_class($e));
+        flash('Operazione non riuscita. Riprova o controlla i dati inseriti.','error'); redirect('?page=dashboard');
     }
 }
 
 function backup_tables(): array {
-    return ['settings','identities','platform_roles','tenants','tenant_levels','campuses','academic_years','people','memberships','classes','subjects','students','guardians','assignments','enrollments','invitations','entity_history','school_profiles','reference_sources','reference_entries','lessons','attendance','grades','assessment_periods','report_cards','report_card_items','communications','communication_reads','justifications','colloqui_slots','colloqui_bookings','module_records','jobs','audit'];
+    return ['settings','identities','platform_roles','tenants','tenant_levels','campuses','academic_years','people','memberships','classes','subjects','students','guardians','assignments','enrollments','invitations','entity_history','school_profiles','reference_sources','reference_entries','lessons','attendance','grades','assessment_periods','report_cards','report_card_items','communications','communication_reads','justifications','colloqui_slots','colloqui_bookings','module_records','module_events','module_participants','module_attachments','jobs','audit'];
 }
 function backup_columns(): array {
     return [
@@ -3899,12 +4071,15 @@ function backup_columns(): array {
         'justifications'=>['id','tenant_id','student_id','guardian_id','date_from','date_to','reason','status','created_at'],
         'colloqui_slots'=>['id','tenant_id','teacher_id','starts_at','location'],
         'colloqui_bookings'=>['id','tenant_id','slot_id','guardian_id','student_id'],
-        'module_records'=>['id','tenant_id','module','record_type','title','status','visibility','student_id','class_id','owner_id','due_date','amount_cents','reference_code','details','metadata','search_name','created_by','created_at','updated_at'],
+        'module_records'=>['id','tenant_id','module','record_type','title','status','visibility','student_id','class_id','campus_id','subject_id','person_id','owner_id','starts_at','ends_at','due_date','amount_cents','quantity','unit','reference_code','details','metadata','retention_until','search_name','created_by','created_at','updated_at'],
+        'module_events'=>['id','tenant_id','record_id','event_type','status_from','status_to','actor_id','note','metadata','created_at'],
+        'module_participants'=>['id','tenant_id','record_id','identity_id','person_id','student_id','participant_role','can_view','acknowledged_at','signed_at','signature_method','created_by','created_at'],
+        'module_attachments'=>['id','tenant_id','record_id','original_name','stored_name','mime_type','size_bytes','sha256','classification','retention_until','created_by','created_at'],
         'jobs'=>['id','type','payload','run_at','status','attempts','locked_until','last_error','created_at'],
         'audit'=>['id','tenant_id','identity_id','action','details','created_at'],
     ];
 }
-function tenant_backup_tables(): array { return ['tenants','tenant_levels','campuses','academic_years','people','memberships','classes','subjects','students','guardians','assignments','enrollments','invitations','entity_history','school_profiles','lessons','attendance','grades','assessment_periods','report_cards','report_card_items','communications','communication_reads','justifications','colloqui_slots','colloqui_bookings','module_records','audit']; }
+function tenant_backup_tables(): array { return ['tenants','tenant_levels','campuses','academic_years','people','memberships','classes','subjects','students','guardians','assignments','enrollments','invitations','entity_history','school_profiles','lessons','attendance','grades','assessment_periods','report_cards','report_card_items','communications','communication_reads','justifications','colloqui_slots','colloqui_bookings','module_records','module_events','module_participants','module_attachments','audit']; }
 function tenant_backup_data(PDO $pdo,array $config,int $tenantId): array {
     $tenant=fetch_one($pdo,'SELECT * FROM '.table($config,'tenants').' WHERE id=?',[$tenantId]); if(!$tenant)throw new ValidationException('Scuola non trovata.');
     $tables=[];$counts=[];
@@ -3960,7 +4135,7 @@ function restore_tenant_backup(PDO $pdo,array $config,array $data,int $targetTen
         if($name==='communication_reads')execute_sql($pdo,'DELETE r FROM '.table($config,'communication_reads').' r JOIN '.table($config,'communications').' c ON c.id=r.communication_id WHERE c.tenant_id=?',[$targetTenantId]);
         else execute_sql($pdo,'DELETE FROM '.table($config,$name).' WHERE tenant_id=?',[$targetTenantId]);
       }
-      $columnTable=['campus_id'=>'campuses','academic_year_id'=>'academic_years','person_id'=>'people','coordinator_person_id'=>'people','class_id'=>'classes','previous_class_id'=>'classes','subject_id'=>'subjects','student_id'=>'students','guardian_id'=>'guardians','lesson_id'=>'lessons','period_id'=>'assessment_periods','report_card_id'=>'report_cards','communication_id'=>'communications','slot_id'=>'colloqui_slots','identity_id'=>'identities','teacher_id'=>'identities','author_id'=>'identities','approved_by'=>'identities','created_by'=>'identities','actor_id'=>'identities'];
+      $columnTable=['campus_id'=>'campuses','academic_year_id'=>'academic_years','person_id'=>'people','coordinator_person_id'=>'people','class_id'=>'classes','previous_class_id'=>'classes','subject_id'=>'subjects','student_id'=>'students','guardian_id'=>'guardians','lesson_id'=>'lessons','period_id'=>'assessment_periods','report_card_id'=>'report_cards','communication_id'=>'communications','slot_id'=>'colloqui_slots','identity_id'=>'identities','teacher_id'=>'identities','author_id'=>'identities','approved_by'=>'identities','created_by'=>'identities','actor_id'=>'identities','record_id'=>'module_records','campus_id'=>'campuses','subject_id'=>'subjects','person_id'=>'people'];
       foreach(tenant_backup_tables() as $name){
         if($name==='tenants'){ $row=$tables['tenants'][0]??[]; execute_sql($pdo,'UPDATE '.table($config,'tenants').' SET name=?,type=?,status=?,is_demo=?,levels=?,campuses=?,updated_at=? WHERE id=?',[$row['name']??$target['name'],$row['type']??$target['type'],$row['status']??$target['status'],(int)($row['is_demo']??$target['is_demo']),$row['levels']??null,$row['campuses']??null,now(),$targetTenantId]); continue; }
         foreach($tables[$name]??[] as $row){
@@ -4294,6 +4469,30 @@ if($route==='export_students'){
     $out=fopen('php://output','w');fputcsv($out,['nome','cognome','classe','plesso','anno_scolastico','codice','data_nascita','stato'],';');
     foreach(fetch_all($pdo,'SELECT s.first_name,s.last_name,c.name class_name,cp.name campus_name,y.label year_label,s.code,s.birth_date,s.status FROM '.table($config,'students').' s LEFT JOIN '.table($config,'classes').' c ON c.id=s.class_id AND c.tenant_id=s.tenant_id LEFT JOIN '.table($config,'campuses').' cp ON cp.id=c.campus_id AND cp.tenant_id=c.tenant_id LEFT JOIN '.table($config,'academic_years').' y ON y.id=c.academic_year_id AND y.tenant_id=c.tenant_id WHERE s.tenant_id=? ORDER BY s.last_name,s.first_name',[(int)$context['tenant_id']]) as $row)
         fputcsv($out,array_map('csv_safe',[$row['first_name'],$row['last_name'],$row['class_name'],$row['campus_name'],$row['year_label'],$row['code'],$row['birth_date'],$row['status']]),';');
+    fclose($out);exit;
+}
+
+if($route==='module_attachment'){
+    if(!$context){http_response_code(403);exit('Documento non autorizzato.');}
+    $a=fetch_one($pdo,'SELECT * FROM '.table($config,'module_attachments').' WHERE tenant_id=? AND id=?',[(int)$context['tenant_id'],(int)($_GET['id']??0)]);
+    if(!$a){http_response_code(404);exit('Documento non trovato.');}
+    $record=module_record_for_user($pdo,$config,$user,$context,(int)$a['record_id']);
+    if(!$record||($a['classification']==='restricted'&&!can_manage_module($context,(string)$record['module']))){http_response_code(403);exit('Documento non autorizzato.');}
+    $path=module_attachment_dir().'/'.basename((string)$a['stored_name']);
+    if(!is_file($path)||!hash_equals((string)$a['sha256'],hash_file('sha256',$path))){http_response_code(410);exit('Documento non disponibile o checksum non valido.');}
+    audit($pdo,$config,(int)$context['tenant_id'],(int)$user['id'],'module_attachment_downloaded',(string)$record['module']);
+    header('Content-Type: '.$a['mime_type']);header('Content-Length: '.filesize($path));header('Content-Disposition: attachment; filename="'.str_replace('"','',basename((string)$a['original_name'])).'"');header('X-Content-Type-Options: nosniff');header('Cache-Control: private, no-store');readfile($path);exit;
+}
+if($route==='export_modules'){
+    if(!$context||!in_array($context['role'],['admin','secretary','teacher'],true)){http_response_code(403);exit('Export non autorizzato.');}
+    if(($_SERVER['REQUEST_METHOD']??'GET')!=='POST'){http_response_code(405);header('Allow: POST');exit('Metodo non consentito.');}
+    require_csrf();$module=(string)($_POST['module']??'');$defs=module_definitions();
+    $rows=fetch_all($pdo,'SELECT * FROM '.table($config,'module_records').' WHERE tenant_id=?'.(isset($defs[$module])?' AND module=?':'').' ORDER BY module,created_at DESC LIMIT 5000',isset($defs[$module])?[(int)$context['tenant_id'],$module]:[(int)$context['tenant_id']]);
+    $rows=array_values(array_filter($rows,fn($r)=>can_manage_module($context,(string)$r['module'])));
+    audit($pdo,$config,(int)$context['tenant_id'],(int)$user['id'],'modules_exported',(string)count($rows));
+    header('Content-Type: text/csv; charset=utf-8');header('Content-Disposition: attachment; filename="jisshi-gestioni.csv"');
+    $out=fopen('php://output','w');fputcsv($out,['modulo','tipo','titolo','stato','visibilita','inizio','fine','scadenza','importo_euro','quantita','unita','riferimento','conservazione_fino_a','creato'],';');
+    foreach($rows as $r)fputcsv($out,array_map('csv_safe',[$r['module'],$r['record_type'],$r['title'],$r['status'],$r['visibility'],$r['starts_at'],$r['ends_at'],$r['due_date'],$r['amount_cents']!==null?number_format(((int)$r['amount_cents'])/100,2,'.',''):'',$r['quantity'],$r['unit'],$r['reference_code'],$r['retention_until'],$r['created_at']]),';');
     fclose($out);exit;
 }
 

@@ -67,6 +67,8 @@
     if (status === 'running') pollReference(element, 'all');
   });
 
+  document.querySelectorAll('[data-print]').forEach((button) => button.addEventListener('click', () => window.print()));
+
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('?route=sw.js').catch(() => {});
   }
