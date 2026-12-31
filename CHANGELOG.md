@@ -2,6 +2,12 @@
 
 Tutte le modifiche rilevanti di Jisshi sono documentate qui e nelle release GitHub.
 
+## Non rilasciato
+
+- accesso superadmin a tutte le aree e funzioni di ogni scuola attiva tramite selettore esplicito scuola/ruolo/contesto, banner persistente, autorizzazioni lato server, isolamento tenant, conferme per azioni sensibili e audit completo;
+- impersonificazione sicura con selezione utente/scuola/ruolo, motivo obbligatorio, durata limitata, banner persistente, uscita immediata, scadenza automatica, audit inizio/fine/azioni, divieto per altri superadmin e blocco di password/MFA/passkey e azioni sensibili o distruttive;
+- backend gestione utenti globale e per scuola: ricerca, filtri, paginazione, dettaglio identità/membership/ruoli/plessi/classi/relazioni, inviti, attivazione/sospensione, reset sicuro, MFA/passkey/sessioni, azioni massive, import/export controllato, qualità duplicati e audit in aree tematiche light.
+
 ## 0.6.0
 
 - checklist operative obbligatorie per area Gestioni con percentuale, elementi mancanti, modelli applicabili, snapshot destinatari comunicazioni, piano rate pagamenti, export CSV elementi e controlli quorum, capacità servizi, feedback didattica, mandati contabili e immutabilità protocollo registrato;
