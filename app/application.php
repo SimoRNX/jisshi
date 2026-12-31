@@ -2034,9 +2034,15 @@ function study_tracks(): array {
         ['code'=>'CPIA1','name'=>'CPIA primo livello','level_code'=>'cpia'],['code'=>'CPIA2','name'=>'CPIA secondo livello','level_code'=>'cpia'],
     ];
 }
+function normalize_reference_code(string $code): string { return preg_replace('/[^A-Z0-9]/','',strtoupper(trim($code))); }
 function reference_lookup(PDO $pdo,array $config,string $code,string $type='school'): ?array {
-    $code=strtoupper(trim($code));if($code==='')return null;
-    return fetch_one($pdo,'SELECT e.*,s.name source_name,s.version source_version,s.data_date,s.license,s.checksum FROM '.table($config,'reference_entries').' e JOIN '.table($config,'reference_sources').' s ON s.id=e.source_id WHERE e.entry_type=? AND e.code=? AND e.status=\'active\' AND s.status=\'active\' ORDER BY s.created_at DESC LIMIT 1',[$type,$code]);
+    $code=normalize_reference_code($code);if($code==='')return null;
+    return fetch_one($pdo,'SELECT e.*,s.name source_name,s.version source_version,s.data_date,s.license,s.checksum FROM '.table($config,'reference_entries').' e JOIN '.table($config,'reference_sources').' s ON s.id=e.source_id WHERE e.entry_type=? AND (e.code=? OR e.parent_code=?) AND e.status=\'active\' AND s.status=\'active\' ORDER BY (e.code=?) DESC,e.is_primary_site DESC,s.created_at DESC LIMIT 1',[$type,$code,$code,$code]);
+}
+function reference_lookup_message(PDO $pdo,array $config,string $code,?array $lookup): string {
+    if($lookup)return '';
+    $active=(int)(fetch_one($pdo,'SELECT COUNT(*) c FROM '.table($config,'reference_entries').' e JOIN '.table($config,'reference_sources').' s ON s.id=e.source_id WHERE e.entry_type=\'school\' AND e.status=\'active\' AND s.status=\'active\'')['c']??0);
+    return $active===0?'Riferimenti ministeriali non ancora importati: aggiorna le fonti da Piattaforma → Riferimenti oppure prosegui con inserimento manuale.':'Codice '.normalize_reference_code($code).' non trovato nei riferimenti ministeriali importati: verifica il codice oppure prosegui con inserimento manuale.';
 }
 function level_from_reference(?array $entry,string $fallback='primaria'): string {
     if(!$entry)return $fallback;
@@ -2159,7 +2165,7 @@ function classes_page(PDO $pdo, array $config, array $context): string {
     [$page,$perPage,$offset]=pagination_params();
     if($view==='config'){
         $profiles=fetch_all($pdo,'SELECT sp.*,cp.name campus_name FROM '.table($config,'school_profiles').' sp LEFT JOIN '.table($config,'campuses').' cp ON cp.id=sp.campus_id AND cp.tenant_id=sp.tenant_id WHERE sp.tenant_id=? ORDER BY sp.level_code,cp.name',[$tenant]);
-        $lookupCode=strtoupper(trim((string)($_GET['lookup_code']??'')));
+        $lookupCode=normalize_reference_code((string)($_GET['lookup_code']??''));
         $lookup=$lookupCode?reference_lookup($pdo,$config,$lookupCode):null;
         $level=(string)($_GET['level_code']??level_from_reference($lookup,'primaria'));
         if(!isset(school_presets()[$level]))$level='primaria';
@@ -2168,13 +2174,13 @@ function classes_page(PDO $pdo, array $config, array $context): string {
         $previewClasses=[];
         for($grade=1;$grade<=$preset['years'];$grade++)foreach($selectedSections as $section)$previewClasses[]=$grade.'ª '.strtoupper((string)$section);
         $body.='<section class="section detail-card"><h2>Configurazione guidata</h2><p class="muted">Percorso, tipologia, sezioni A–Z e indirizzo vengono dichiarati una sola volta. Anni, classi e materie derivano dal preset e restano modificabili come eccezioni.</p>'
-            .'<form method="get" class="toolbar"><input type="hidden" name="page" value="classes"><input type="hidden" name="view" value="config"><label class="toolbar-search">Codice meccanografico / riferimento<input name="lookup_code" value="'.h($lookupCode).'" placeholder="Es. RMIC000001"></label><button class="btn secondary">Cerca e precompila</button></form>';
-        if($lookupCode)$body.=$lookup?'<div class="alert success"><strong>'.h($lookup['name']).'</strong> · '.h(trim(($lookup['municipality']??'').' '.($lookup['province']??'').' '.($lookup['region']??''))).'<br><span class="muted">Fonte: '.h($lookup['source_name'].' '.$lookup['source_version'].' · '.($lookup['license']??'')).'</span></div>':'<div class="alert info">Codice non presente nello snapshot locale. Puoi proseguire manualmente o chiedere al superadmin di aggiornare i riferimenti ministeriali.</div>';
+            .'<form method="get" class="toolbar lookup-form"><input type="hidden" name="page" value="classes"><input type="hidden" name="view" value="config"><label class="toolbar-search">Codice meccanografico / riferimento<input name="lookup_code" value="'.h($lookupCode).'" placeholder="Es. RMIC000001"></label><button class="btn secondary">Cerca e precompila</button></form>';
+        if($lookupCode)$body.=$lookup?'<div class="alert success"><strong>'.h($lookup['name']).'</strong> · '.h(trim(($lookup['municipality']??'').' '.($lookup['province']??'').' '.($lookup['region']??''))).'<br><span class="muted">Fonte: '.h($lookup['source_name'].' '.$lookup['source_version'].' · '.($lookup['license']??'')).'</span></div>':'<div class="alert info" role="status">'.h(reference_lookup_message($pdo,$config,$lookupCode,$lookup)).'</div>';
         if(!$campuses)$body.='<div class="alert info"><strong>Nessun plesso collegato.</strong> Crea prima la sede principale, poi applica la configurazione. <a href="?page=classes&view=campuses">Crea il plesso principale</a></div>';
         $body.='<form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="apply_school_preset"><input type="hidden" name="source_reference_code" value="'.h($lookupCode).'">'
             .'<label>Ordine / percorso<select name="level_code">';
         $tenantLevels=tenant_level_codes($pdo,$config,$tenant); foreach(school_presets() as $code=>$item){if($tenantLevels && !in_array($code,$tenantLevels,true) && $code!==$level)continue;$body.='<option value="'.h($code).'"'.($code===$level?' selected':'').'>'.h($item['label'].' · '.$item['years'].' anni').'</option>';}
-        $body.='</select></label><label>Tipologia<select name="school_type"><option value="statale">Statale</option><option value="paritaria">Paritaria</option><option value="privata">Privata</option></select></label>'
+        $body.='</select></label><label>Tipologia<select name="school_type"><option value="statale"'.(($lookup['school_type']??'')==='statale'?' selected':'').'>Statale</option><option value="paritaria"'.(($lookup['school_type']??'')==='paritaria'?' selected':'').'>Paritaria</option><option value="privata"'.(($lookup['school_type']??'')==='privata'?' selected':'').'>Privata</option></select></label>'
             .'<label>Plesso collegato<select name="campus_id">'.select_options($campuses,'id','display_name',$primaryCampus['id']??null,'Seleziona').'</select><span class="field-help">Il plesso principale è preselezionato.</span></label>'
             .'<label>Anno scolastico<select name="academic_year_id">'.select_options($years,'id','label',null,'Seleziona').'</select></label>'
             .section_toggles($selectedSections)
@@ -3201,11 +3207,11 @@ function platform_page(PDO $pdo, array $config, array $user): string {
         }
         $body.='</div></article>';
     }
-    $lookupCode=strtoupper(trim((string)($_GET['lookup_code']??'')));
+    $lookupCode=normalize_reference_code((string)($_GET['lookup_code']??''));
     $lookup=$lookupCode?reference_lookup($pdo,$config,$lookupCode):null;
     $lookupLevel=level_from_reference($lookup,'primaria');
-    $body.='<h3>Crea una nuova scuola</h3><form method="get" class="toolbar"><input type="hidden" name="page" value="platform"><label class="toolbar-search">Codice meccanografico<input name="lookup_code" value="'.h($lookupCode).'" placeholder="Cerca nello snapshot ministeriale locale"></label><button class="btn secondary">Cerca e precompila</button></form>';
-    if($lookupCode)$body.=$lookup?'<div class="alert success"><strong>'.h($lookup['name']).'</strong> · '.h(trim(($lookup['municipality']??'').' '.($lookup['province']??'').' '.($lookup['region']??''))).'<br><span class="muted">Fonte locale: '.h($lookup['source_name'].' '.$lookup['source_version']).'</span></div>':'<div class="alert info">Codice non presente nello snapshot locale: inserimento manuale disponibile.</div>';
+    $body.='<h3>Crea una nuova scuola</h3><form method="get" class="toolbar lookup-form"><input type="hidden" name="page" value="platform"><input type="hidden" name="view" value="schools"><label class="toolbar-search">Codice meccanografico<input name="lookup_code" autocomplete="off" autocapitalize="characters" spellcheck="false" value="'.h($lookupCode).'" placeholder="Cerca nello snapshot ministeriale locale"></label><button class="btn secondary">Cerca e precompila</button></form>';
+    if($lookupCode)$body.=$lookup?'<div class="alert success"><strong>'.h($lookup['name']).'</strong> · '.h(trim(($lookup['municipality']??'').' '.($lookup['province']??'').' '.($lookup['region']??''))).'<br><span class="muted">Fonte locale: '.h($lookup['source_name'].' '.$lookup['source_version']).'</span></div>':'<div class="alert info" role="status">'.h(reference_lookup_message($pdo,$config,$lookupCode,$lookup)).'</div>';
     $body.='<form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="create_school">'
         .'<label>Nome scuola<input name="name" required value="'.h($lookup['name']??'').'" placeholder="Istituto Comprensivo…"></label>'
         .'<label>Codice meccanografico / codice pubblico<input name="code" required value="'.h($lookupCode).'" placeholder="RMIC000001"></label>'
@@ -3215,9 +3221,9 @@ function platform_page(PDO $pdo, array $config, array $user): string {
         .'<label>Nome prima sede/plesso<input name="primary_campus_name" required value="'.h($lookup['name']??'Sede centrale').'" placeholder="Sede centrale"></label>'
         .'<label>Codice interno plesso<input name="primary_campus_code" value="SEDE"></label>'
         .'<label>Codice meccanografico / riferimento plesso<input name="primary_campus_reference_code" value="'.h($lookupCode).'" placeholder="Codice della sede, se diverso"></label>'
-        .'<label>Indirizzo<input name="primary_campus_address" value="'.h(!empty($lookup['metadata']) ? (json_decode((string)$lookup['metadata'],true)['indirizzoscuola']??json_decode((string)$lookup['metadata'],true)['indirizzo']??'') : '').'"></label>'
+        .'<label>Indirizzo<input name="primary_campus_address" value="'.h($lookup['address']??(!empty($lookup['metadata']) ? (json_decode((string)$lookup['metadata'],true)['indirizzoscuola']??json_decode((string)$lookup['metadata'],true)['indirizzo']??'') : '')).'"></label>'
         .'<label>Comune<input name="primary_campus_city" value="'.h($lookup['municipality']??'').'"></label>'
-        .'<label>CAP<input name="primary_campus_postal_code" value="'.h(!empty($lookup['metadata']) ? (json_decode((string)$lookup['metadata'],true)['capscuola']??json_decode((string)$lookup['metadata'],true)['cap']??'') : '').'"></label>'
+        .'<label>CAP<input name="primary_campus_postal_code" value="'.h($lookup['postal_code']??(!empty($lookup['metadata']) ? (json_decode((string)$lookup['metadata'],true)['capscuola']??json_decode((string)$lookup['metadata'],true)['cap']??'') : '')).'"></label>'
         .'<label>Provincia<input name="primary_campus_province" value="'.h($lookup['province']??'').'"></label>'
         .'<label>Regione<input name="primary_campus_region" value="'.h($lookup['region']??'').'"></label>'
         .'</div></fieldset>'

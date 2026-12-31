@@ -448,6 +448,13 @@ http('POST', $base . '?page=platform', $jar('installer'), [
 ], [], ['reference_file' => $referenceFile]);
 $platformAfterRef = http('GET', $base . '?page=platform&lookup_code=RMEE000001', $jar('installer'));
 check(contains($platformAfterRef['body'], 'Snapshot importato') && contains($platformAfterRef['body'], 'Scuola Primaria Sintetica') && contains($platformAfterRef['body'], 'Roma'), 'Lookup codice meccanografico da snapshot locale');
+$platformLookupParent = http('GET', $base . '?page=platform&view=schools&lookup_code=' . urlencode(' rmic-000001 '), $jar('installer'));
+check(contains($platformLookupParent['body'],'Scuola Primaria Sintetica')&&contains($platformLookupParent['body'],'name="view" value="schools"'),'Cerca e precompila normalizza codice, trova istituto principale e conserva area Scuole');
+$platformLookupMissing = http('GET', $base . '?page=platform&view=schools&lookup_code=ZZZZ000000', $jar('installer'));
+check(contains($platformLookupMissing['body'],'non trovato nei riferimenti ministeriali importati')&&contains($platformLookupMissing['body'],'inserimento manuale'),'Cerca e precompila mostra fallback chiaro se codice assente');
+$configLookup = http('GET', $base . '?page=classes&view=config&lookup_code=RMEE000001', $jar('admin'));
+check(contains($configLookup['body'],'Scuola Primaria Sintetica')&&contains($configLookup['body'],'lookup-form'),'Cerca e precompila configurazione guidata');
+check(contains($css,'Light structured interface layer')&&contains($css,'--j-bg:#f5f5f7')&&contains($css,'backdrop-filter')&&contains($css,'prefers-color-scheme:dark'),'Design system light strutturato con dark system');
 $referenceJson = $tmp . '/reference.json';
 file_put_contents($referenceJson, json_encode(['@graph'=>[['@id'=>'_:b0','miur:CODICESCUOLA'=>'RMEE000002','miur:DENOMINAZIONESCUOLA'=>'Scuola JSON Sintetica','miur:CODICEISTITUTORIFERIMENTO'=>'RMIC000001','miur:DESCRIZIONECOMUNE'=>'Roma','miur:PROVINCIA'=>'Roma','miur:REGIONE'=>'Lazio','miur:DESCRIZIONETIPOLOGIAGRADOISTRUZIONESCUOLA'=>'SCUOLA PRIMARIA']]]));
 $platformRefsJson = http('GET', $base . '?page=platform&view=references', $jar('installer'));

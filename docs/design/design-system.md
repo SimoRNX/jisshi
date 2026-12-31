@@ -108,3 +108,5 @@ Lo stato di ogni funzione è indicato come disponibile, in anteprima, in svilupp
 | Bootstrap Icons | 1.13.2 | MIT | Sprite SVG locale limitato alle icone utilizzate |
 
 Non sono utilizzate librerie PHP o JavaScript aggiuntive a runtime, font remoti, CDN, tracker o analytics. A ogni release vengono verificati aggiornamenti stabili compatibili, licenze, checksum degli asset e regressioni CSP/accessibilità.
+
+Interfaccia light strutturata: superfici chiare, tipografia di sistema, gerarchia pulita, spazi generosi, bordi sottili, raggi morbidi, ombre minime, controlli coerenti e navigazione prevedibile per aree tematiche. Mobile/PWA, tema scuro di sistema e accessibilità WCAG 2.2 AA restano requisiti verificabili.

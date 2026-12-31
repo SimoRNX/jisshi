@@ -826,3 +826,49 @@ html[data-theme="light"]{color-scheme:light}
 
 [id]{scroll-margin-top:96px}
 @media(forced-colors:active){.btn,.card,.section,.tile,input,select,textarea{forced-color-adjust:auto;border:1px solid ButtonText}:focus-visible{outline:3px solid Highlight}}
+
+
+/* Light structured interface layer */
+:root{
+  --j-bg:#f5f5f7;--j-surface:#fff;--j-surface-soft:#fbfbfd;--j-surface-muted:#f0f0f3;
+  --j-text:#1d1d1f;--j-muted:#5f6368;--j-faint:#6e6e73;--j-line:#e3e3e8;--j-line-strong:#cfcfd6;
+  --j-brand:#0066cc;--j-brand-dark:#004f9f;--j-brand-soft:#eaf3ff;--j-navy:#1d1d1f;--j-navy-soft:#2c2c2e;--j-navy-muted:#6e6e73;
+  --j-radius:18px;--j-radius-sm:12px;--j-shadow:0 1px 2px rgba(0,0,0,.03),0 12px 32px rgba(0,0,0,.04);
+  --j-control-height:48px;
+}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;letter-spacing:-.01em;background:var(--j-bg)}
+.sidebar{background:rgba(251,251,253,.92);color:var(--j-text);border-right:1px solid var(--j-line);backdrop-filter:saturate(160%) blur(18px)}
+.sidebar .brand{color:var(--j-text)}.sidebar-section{color:var(--j-faint)}
+.main-nav a{color:#3a3a3c;border-radius:12px}.main-nav a:hover{background:#ececf0;color:var(--j-text)}
+.main-nav a.active{background:var(--j-brand-soft);color:var(--j-brand-dark)}
+.sidebar-account{border-color:var(--j-line);background:#fff}.sidebar-account span{color:var(--j-muted)}
+.sidebar-account .btn{border-color:var(--j-line);background:#fff;color:var(--j-text)}
+.topbar-app{background:rgba(251,251,253,.88);backdrop-filter:saturate(160%) blur(18px);border-bottom-color:var(--j-line)}
+.section,.card,.tile,.school-card,.choice{border:1px solid var(--j-line);border-radius:var(--j-radius);background:var(--j-surface);box-shadow:var(--j-shadow)}
+.section{padding:clamp(20px,3vw,32px);margin-bottom:20px}
+.page-heading h1{letter-spacing:-.035em;font-weight:750}.lead{color:var(--j-muted)}
+input,select,textarea{min-height:var(--j-control-height);border:1px solid var(--j-line-strong);border-radius:12px;background:#fff;color:var(--j-text);padding:10px 14px}
+textarea{min-height:96px}input:focus,select:focus,textarea:focus{border-color:var(--j-brand);box-shadow:0 0 0 4px rgba(0,102,204,.16);outline:none}
+.btn{min-height:44px;border-radius:999px;padding:9px 18px;font-weight:650;box-shadow:none}
+.btn.primary{background:var(--j-brand);border-color:var(--j-brand);color:#fff}.btn.primary:hover{background:var(--j-brand-dark)}
+.btn.secondary{background:#fff;border-color:var(--j-line-strong);color:var(--j-text)}
+.tabs,.subnav{gap:6px;padding:5px;border:1px solid var(--j-line);border-radius:999px;background:#ececf0;width:fit-content;max-width:100%;overflow-x:auto}
+.tabs a,.subnav a{border-radius:999px;padding:8px 14px;color:#3a3a3c;text-decoration:none;white-space:nowrap}
+.tabs a.active,.subnav a.active{background:#fff;color:var(--j-text);box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.table-wrap{border:1px solid var(--j-line);border-radius:14px;overflow:auto;background:#fff}
+table th{background:#fbfbfd;color:var(--j-muted);font-weight:650}table td,table th{border-bottom-color:var(--j-line);padding:13px 14px}
+.lookup-form{align-items:end;gap:12px}.lookup-form input{text-transform:uppercase;letter-spacing:.04em}
+.alert{border-radius:14px;border:1px solid var(--j-line);box-shadow:none}
+@media (max-width:860px){
+  .section{padding:20px;border-radius:16px}.tabs,.subnav{width:100%}
+  .mobile-nav{background:rgba(251,251,253,.92);backdrop-filter:saturate(160%) blur(18px);border-top:1px solid var(--j-line)}
+  .mobile-nav a{color:#3a3a3c}.mobile-nav a.active{color:var(--j-brand-dark)}
+  input,select,textarea,.btn{min-height:50px}
+}
+@media (prefers-color-scheme:dark){
+  :root{--j-bg:#000;--j-surface:#1c1c1e;--j-surface-soft:#2c2c2e;--j-surface-muted:#2c2c2e;--j-text:#f5f5f7;--j-muted:#aeaeb2;--j-faint:#98989d;--j-line:#38383a;--j-line-strong:#48484a;--j-brand:#2997ff;--j-brand-dark:#66b3ff;--j-brand-soft:#12365c;--j-shadow:none}
+  .sidebar,.topbar-app,.mobile-nav{background:rgba(28,28,30,.9)}input,select,textarea,.btn.secondary,.sidebar-account,.table-wrap{background:var(--j-surface);color:var(--j-text)}
+  .main-nav a,.tabs a,.subnav a,.mobile-nav a{color:#d1d1d6}.tabs,.subnav{background:#2c2c2e}.tabs a.active,.subnav a.active{background:#48484a;color:#fff}
+  table th{background:#2c2c2e}
+}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
