@@ -111,3 +111,6 @@ Esito locale aggiornato a ogni release con conteggio riportato nella pull reques
 - Ripristino tenant con nuovi nomi storage per gli allegati e revoca token/webhook del tenant; ripristino completo con revoca token, webhook, sessioni, recovery e push preesistenti.
 - Ricerca globale e scadenze dashboard filtrate per tenant, ruolo, studente/classe visibili e visibilità record.
 - Postura sicurezza superadmin con PHP, HTTPS, estensioni, storage, manutenzione, MFA/passkey, librerie locali e ultimo backup; penetration test, hosting reali, ACN e ISO restano evidenze esterne.
+
+- Tentativi MFA errati conteggiati nel rate limit login, codici TOTP anti-replay e re-autenticazione password per modifiche MFA.
+- Staging backup, snapshot rollback e snapshot pre-ripristino piattaforma cifrati a riposo; ripristino completo con conferma forte.

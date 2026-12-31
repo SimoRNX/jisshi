@@ -18,8 +18,16 @@ function now(): string { return date('Y-m-d H:i:s'); }
 function token(int $bytes = 32): string { return bin2hex(random_bytes($bytes)); }
 function starts_with(string $haystack, string $needle): bool { return str_starts_with($haystack, $needle); }
 function is_https(): bool {
-    return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-        || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+    if(!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') return true;
+    static $trustedProxy=null;
+    if($trustedProxy===null){
+        $trustedProxy=false;
+        if(is_file(CONFIG_FILE)){
+            $cfg=require CONFIG_FILE;
+            $trustedProxy=is_array($cfg)&&!empty($cfg['trusted_proxy']);
+        }
+    }
+    return $trustedProxy && (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
 }
 function csp_nonce(): string {
     static $nonce = null;
@@ -134,7 +142,7 @@ function schema_sql(array $config): array {
         "CREATE TABLE IF NOT EXISTS {$t('module_events')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, record_id BIGINT UNSIGNED NOT NULL, event_type VARCHAR(60) NOT NULL, status_from VARCHAR(40) NULL, status_to VARCHAR(40) NULL, actor_id BIGINT UNSIGNED NULL, note TEXT NULL, metadata TEXT NULL, created_at DATETIME NOT NULL, KEY idx_module_event_record (tenant_id,record_id,created_at), KEY idx_module_event_type (tenant_id,event_type,created_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('module_participants')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, record_id BIGINT UNSIGNED NOT NULL, identity_id BIGINT UNSIGNED NULL, person_id BIGINT UNSIGNED NULL, student_id BIGINT UNSIGNED NULL, participant_role VARCHAR(60) NOT NULL DEFAULT 'participant', can_view TINYINT(1) NOT NULL DEFAULT 1, acknowledged_at DATETIME NULL, signed_at DATETIME NULL, signature_method VARCHAR(60) NULL, created_by BIGINT UNSIGNED NULL, created_at DATETIME NOT NULL, UNIQUE KEY uq_module_participant_identity (tenant_id,record_id,identity_id,participant_role), KEY idx_module_participant_record (tenant_id,record_id), KEY idx_module_participant_identity (tenant_id,identity_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('module_attachments')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, record_id BIGINT UNSIGNED NOT NULL, original_name VARCHAR(255) NOT NULL, stored_name VARCHAR(120) NOT NULL UNIQUE, mime_type VARCHAR(120) NOT NULL, size_bytes BIGINT UNSIGNED NOT NULL, sha256 CHAR(64) NOT NULL, classification VARCHAR(40) NOT NULL DEFAULT 'internal', retention_until DATE NULL, created_by BIGINT UNSIGNED NULL, created_at DATETIME NOT NULL, KEY idx_module_attachment_record (tenant_id,record_id), KEY idx_module_attachment_retention (tenant_id,retention_until)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
-        "CREATE TABLE IF NOT EXISTS {$t('identity_mfa')} (identity_id BIGINT UNSIGNED PRIMARY KEY, secret_encrypted TEXT NOT NULL, enabled TINYINT(1) NOT NULL DEFAULT 0, created_at DATETIME NOT NULL, updated_at DATETIME NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS {$t('identity_mfa')} (identity_id BIGINT UNSIGNED PRIMARY KEY, secret_encrypted TEXT NOT NULL, enabled TINYINT(1) NOT NULL DEFAULT 0, last_counter BIGINT NULL, created_at DATETIME NOT NULL, updated_at DATETIME NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('api_tokens')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, name VARCHAR(120) NOT NULL, token_hash CHAR(64) NOT NULL UNIQUE, scopes VARCHAR(255) NOT NULL DEFAULT 'read', status VARCHAR(30) NOT NULL DEFAULT 'active', last_used_at DATETIME NULL, created_by BIGINT UNSIGNED NULL, created_at DATETIME NOT NULL, KEY idx_api_tenant (tenant_id,status)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('identity_sessions')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, identity_id BIGINT UNSIGNED NOT NULL, session_hash CHAR(64) NOT NULL UNIQUE, device_label VARCHAR(80) NOT NULL, ip_hash CHAR(64) NOT NULL, user_agent_hash CHAR(64) NOT NULL, created_at DATETIME NOT NULL, last_seen_at DATETIME NOT NULL, revoked_at DATETIME NULL, KEY idx_identity_session (identity_id,revoked_at,last_seen_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('identity_recovery_codes')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, identity_id BIGINT UNSIGNED NOT NULL, code_hash CHAR(64) NOT NULL, created_at DATETIME NOT NULL, used_at DATETIME NULL, UNIQUE KEY uq_recovery_code (identity_id,code_hash), KEY idx_recovery_identity (identity_id,used_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
@@ -148,7 +156,7 @@ function schema_sql(array $config): array {
 
 function create_schema(PDO $pdo, array $config): void {
     foreach (schema_sql($config) as $sql) $pdo->exec($sql);
-    foreach ([['module_records','campus_id','BIGINT UNSIGNED NULL'],['module_records','subject_id','BIGINT UNSIGNED NULL'],['module_records','person_id','BIGINT UNSIGNED NULL'],['module_records','starts_at','DATETIME NULL'],['module_records','ends_at','DATETIME NULL'],['module_records','quantity','DECIMAL(12,2) NULL'],['module_records','unit','VARCHAR(40) NULL'],['module_records','retention_until','DATE NULL'],['api_tokens','expires_at','DATETIME NULL'],['api_tokens','request_count','INT NOT NULL DEFAULT 0'],['api_tokens','window_started_at','DATETIME NULL'],['api_tokens','rate_limit_per_minute','INT NOT NULL DEFAULT 120']] as [$tn,$col,$def]) if(!column_exists($pdo,$config,$tn,$col)) $pdo->exec('ALTER TABLE '.table($config,$tn).' ADD COLUMN `'.$col.'` '.$def);
+    foreach ([['module_records','campus_id','BIGINT UNSIGNED NULL'],['module_records','subject_id','BIGINT UNSIGNED NULL'],['module_records','person_id','BIGINT UNSIGNED NULL'],['module_records','starts_at','DATETIME NULL'],['module_records','ends_at','DATETIME NULL'],['module_records','quantity','DECIMAL(12,2) NULL'],['module_records','unit','VARCHAR(40) NULL'],['module_records','retention_until','DATE NULL'],['api_tokens','expires_at','DATETIME NULL'],['api_tokens','request_count','INT NOT NULL DEFAULT 0'],['api_tokens','window_started_at','DATETIME NULL'],['api_tokens','rate_limit_per_minute','INT NOT NULL DEFAULT 120'],['identity_mfa','last_counter','BIGINT NULL']] as [$tn,$col,$def]) if(!column_exists($pdo,$config,$tn,$col)) $pdo->exec('ALTER TABLE '.table($config,$tn).' ADD COLUMN `'.$col.'` '.$def);
     migrate_schema($pdo, $config);
 }
 
@@ -2849,8 +2857,13 @@ function modules_page(PDO $pdo,array $config,array $user,array $context): string
  return $body.'</tbody></table></div></section>';
 }
 function totp_code(string $secret,int $time): string { $key='';$alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';$buffer=0;$bits=0;foreach(str_split(strtoupper($secret)) as $c){$pos=strpos($alphabet,$c);if($pos===false)continue;$buffer=($buffer<<5)|$pos;$bits+=5;if($bits>=8){$bits-=8;$key.=chr(($buffer>>$bits)&255);}}$counter=pack('J',intdiv($time,30));$hash=hash_hmac('sha1',$counter,$key,true);$offset=ord($hash[19])&15;$code=((ord($hash[$offset])&127)<<24)|((ord($hash[$offset+1])&255)<<16)|((ord($hash[$offset+2])&255)<<8)|(ord($hash[$offset+3])&255);return str_pad((string)($code%1000000),6,'0',STR_PAD_LEFT); }
-function totp_verify(string $secret,string $code): bool { foreach([-30,0,30] as $d)if(hash_equals(totp_code($secret,time()+$d),trim($code)))return true;return false; }
-function mfa_secret(PDO $pdo,array $config,int $identityId): ?array { $row=fetch_one($pdo,'SELECT * FROM '.table($config,'identity_mfa').' WHERE identity_id=?',[$identityId]);if(!$row)return null;$data=json_decode((string)$row['secret_encrypted'],true);$plain=is_array($data)?openssl_decrypt(base64_decode((string)$data['ciphertext']),'aes-256-gcm',integration_crypt_key($config),OPENSSL_RAW_DATA,base64_decode((string)$data['iv']),base64_decode((string)$data['tag'])):false;return ['secret'=>$plain===false?'':$plain,'enabled'=>(int)$row['enabled']]; }
+function totp_verify_counter(string $secret,string $code): ?int { $code=trim($code);foreach([-30,0,30] as $d){$t=time()+$d;if(hash_equals(totp_code($secret,$t),$code))return intdiv($t,30);}return null; }
+function totp_verify(string $secret,string $code): bool { return totp_verify_counter($secret,$code)!==null; }
+function require_current_password(PDO $pdo,array $config,int $identityId): void {
+    $identity=fetch_one($pdo,'SELECT password_hash FROM '.table($config,'identities').' WHERE id=?',[$identityId]);
+    if(!$identity||!password_verify((string)($_POST['current_password']??''),(string)$identity['password_hash']))throw new ValidationException('Password attuale non corretta.');
+}
+function mfa_secret(PDO $pdo,array $config,int $identityId): ?array { $row=fetch_one($pdo,'SELECT * FROM '.table($config,'identity_mfa').' WHERE identity_id=?',[$identityId]);if(!$row)return null;$data=json_decode((string)$row['secret_encrypted'],true);$plain=is_array($data)?openssl_decrypt(base64_decode((string)$data['ciphertext']),'aes-256-gcm',integration_crypt_key($config),OPENSSL_RAW_DATA,base64_decode((string)$data['iv']),base64_decode((string)$data['tag'])):false;return ['secret'=>$plain===false?'':$plain,'enabled'=>(int)$row['enabled'],'last_counter'=>isset($row['last_counter'])&&$row['last_counter']!==null?(int)$row['last_counter']:null]; }
 function b64url_encode(string $bin): string { return rtrim(strtr(base64_encode($bin),'+/','-_'),'='); }
 function b64url_decode(string $value): string { $value=strtr($value,'-_','+/');$pad=strlen($value)%4;if($pad)$value.=str_repeat('=',4-$pad);$out=base64_decode($value,true);if($out===false)throw new ValidationException('Codifica non valida.');return $out; }
 function request_origin(): string { $host=(string)($_SERVER['HTTP_HOST']??'localhost');return (is_https()?'https':'http').'://'.$host; }
@@ -2923,9 +2936,9 @@ function security_page(PDO $pdo,array $config,array $user,array $context): strin
  $body=page_header($context,'Sicurezza account','Identità, dispositivi e accessibilità · '.$context['tenant_name']);
  $body.='<nav class="subnav" aria-label="Sezioni sicurezza"><a href="#mfa">MFA</a><a href="#passkey">Passkey</a><a href="#recupero">Recupero</a><a href="#sessioni">Sessioni</a><a href="#notifiche">Notifiche</a><a href="#accessibilita">Accessibilità</a></nav>';
  $body.='<section class="section" id="mfa"><h2>Autenticazione a più fattori</h2><p>Stato: <strong>'.($mfa&&$mfa['enabled']?'MFA TOTP attiva':'MFA TOTP non attiva').'</strong>. Il segreto è cifrato e il codice è richiesto al login.</p>';
- if($pending)$body.='<div class="alert info">Segreto TOTP da inserire nell’app autenticatore: <code>'.h($pending).'</code><form method="post" class="inline-form mt-3">'.csrf_field().'<input type="hidden" name="action" value="enable_mfa"><label>Codice a 6 cifre<input name="mfa_code" required pattern="[0-9]{6}" inputmode="numeric" autocomplete="one-time-code"></label><button class="btn primary">Attiva MFA</button></form></div>';
- $body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="setup_mfa"><button class="btn secondary">Genera segreto MFA</button></form>';
- if($mfa&&$mfa['enabled'])$body.=' <form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="disable_mfa"><label>Codice MFA<input name="mfa_code" required pattern="[0-9]{6}" autocomplete="one-time-code"></label><button class="btn danger">Disattiva MFA</button></form>';
+ if($pending)$body.='<div class="alert info">Segreto TOTP da inserire nell’app autenticatore: <code>'.h($pending).'</code><form method="post" class="inline-form mt-3">'.csrf_field().'<input type="hidden" name="action" value="enable_mfa"><label>Password attuale<input type="password" name="current_password" required autocomplete="current-password"></label><label>Codice a 6 cifre<input name="mfa_code" required pattern="[0-9]{6}" inputmode="numeric" autocomplete="one-time-code"></label><button class="btn primary">Attiva MFA</button></form></div>';
+ $body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="setup_mfa"><label>Password attuale<input type="password" name="current_password" required autocomplete="current-password"></label><button class="btn secondary">Genera segreto MFA</button></form>';
+ if($mfa&&$mfa['enabled'])$body.=' <form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="disable_mfa"><label>Password attuale<input type="password" name="current_password" required autocomplete="current-password"></label><label>Codice MFA<input name="mfa_code" required pattern="[0-9]{6}" autocomplete="one-time-code"></label><button class="btn danger">Disattiva MFA</button></form>';
  $body.='</section>';
  $passkeys=fetch_all($pdo,'SELECT * FROM '.table($config,'webauthn_credentials').' WHERE identity_id=? AND revoked_at IS NULL ORDER BY created_at DESC',[(int)$user['id']]);
  $body.='<section class="section" id="passkey"><h2>Passkey / WebAuthn</h2><p>Accesso con biometria o PIN del dispositivo, senza password. Richiede browser compatibile e contesto sicuro HTTPS, salvo ambiente locale di test. La chiave privata resta sul dispositivo.</p><div class="table-wrap"><table><thead><tr><th>Dispositivo</th><th>Creata</th><th>Ultimo uso</th><th>Azione</th></tr></thead><tbody>';
@@ -3286,7 +3299,7 @@ function platform_page(PDO $pdo, array $config, array $user): string {
         .'<form method="post" enctype="multipart/form-data" class="mt-4"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="preview_platform_backup"><label>Archivio unico piattaforma<input type="file" name="backup" accept="application/json,.json" required></label><label>Passphrase se cifrato<input type="password" name="passphrase" autocomplete="current-password"></label></div><div class="actions"><span class="muted">Anteprima tenant contenuti; nessun dato sostituito in questa fase.</span><button class="btn secondary">Anteprima archivio unico</button></div></form>'
         .$platformBackupPreview
         .'<details class="mt-4"><summary>Compatibilità: backup selettivi esistenti</summary><p>I backup tenant creati in precedenza restano leggibili per ripristino selettivo. Il flusso principale è archivio unico con ripristino per codice meccanografico.</p><form method="post" enctype="multipart/form-data"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="preview_tenant_backup"><label>Scuola di destinazione<select name="tenant_id">'.$tenantOptions.'</select></label><label>File backup tenant esistente<input type="file" name="backup" accept="application/json,.json" required></label><label>Passphrase se cifrato<input type="password" name="passphrase" autocomplete="current-password"></label></div><div class="actions"><span></span><button class="btn secondary">Anteprima backup selettivo esistente</button></div></form>'.$tenantBackupPreview.'</details>'
-        .'<h3>Ripristino completo dall’archivio unico</h3><form method="post" enctype="multipart/form-data">'.csrf_field().'<input type="hidden" name="action" value="restore_backup"><label>Archivio unico JSON<input type="file" name="backup" accept="application/json,.json" required></label><label>Passphrase se cifrato<input type="password" name="passphrase" autocomplete="current-password"></label><label class="checkbox mt-3"><input type="checkbox" name="confirm" value="1" required> Confermo: tutti i dati attuali verranno sostituiti</label><div class="actions"><span></span><button class="btn danger">Ripristina intera piattaforma</button></div></form></section>';
+        .'<h3>Ripristino completo dall’archivio unico</h3><form method="post" enctype="multipart/form-data">'.csrf_field().'<input type="hidden" name="action" value="restore_backup"><label>Archivio unico JSON<input type="file" name="backup" accept="application/json,.json" required></label><label>Passphrase se cifrato<input type="password" name="passphrase" autocomplete="current-password"></label><label>Conferma forte<input name="confirm_text" placeholder="RIPRISTINA PIATTAFORMA" required autocomplete="off"></label><p class="muted">Prima del ripristino viene salvato uno snapshot piattaforma cifrato a riposo per rollback operativo.</p><div class="actions"><span></span><button class="btn danger">Ripristina intera piattaforma</button></div></form></section>';
 
     $backupRuns=[];try{$backupRuns=fetch_all($pdo,'SELECT * FROM '.table($config,'backup_runs').' ORDER BY created_at DESC,id DESC LIMIT 20');}catch(Throwable){}
     $body.='<section class="section" data-area="system"><h2>Operazioni backup e ripristino</h2>';
@@ -3536,7 +3549,7 @@ function handle_platform_action(PDO $pdo, array $config, array $user): void {
                 try{$raw=json_decode((string)file_get_contents($_FILES['backup']['tmp_name']),true,512,JSON_THROW_ON_ERROR);}catch(JsonException){throw new ValidationException('Archivio backup non valido.');}
                 $payload=validate_platform_backup(tenant_backup_decrypt($raw,(string)($_POST['passphrase']??'')));
                 $dir=JISSHI_ROOT.'/jisshi-storage/backup-staging';if(!is_dir($dir))mkdir($dir,0770,true);@file_put_contents($dir.'/.htaccess',"Require all denied\nDeny from all\n");
-                $token=bin2hex(random_bytes(16));file_put_contents($dir.'/'.$token.'.json',json_encode($payload,JSON_UNESCAPED_UNICODE),LOCK_EX);@chmod($dir.'/'.$token.'.json',0600);
+                $token=bin2hex(random_bytes(16));backup_staging_write($config,$dir.'/'.$token.'.json',$payload);
                 $_SESSION['platform_backup_preview']=['token'=>$token,'manifest'=>['version'=>$payload['version']??'','created_at'=>$payload['created_at']??'','tenants'=>$payload['tenants']??[],'counts'=>$payload['counts']??[],'checksum'=>$payload['checksum']??'']];
                 audit($pdo,$config,null,(int)$user['id'],'platform_backup_preview',count($payload['tenants']??[]).' tenant');flash('Anteprima archivio unico pronta: seleziona il codice meccanografico da ripristinare.');redirect('?page=platform&view=system');}
             case 'confirm_platform_tenant_restore':{
@@ -3544,7 +3557,7 @@ function handle_platform_action(PDO $pdo, array $config, array $user): void {
                 $code=strtoupper(trim((string)($_POST['mechanographic_code']??'')));if($code==='')throw new ValidationException('Indica il codice meccanografico del tenant da ripristinare.');
                 if(trim((string)($_POST['confirm_text']??''))!=='RIPRISTINA '.$code)throw new ValidationException('Scrivi RIPRISTINA '.$code.' per confermare.');
                 $file=JISSHI_ROOT.'/jisshi-storage/backup-staging/'.preg_replace('/[^a-f0-9]/','',(string)$preview['token']).'.json';
-                $payload=json_decode((string)@file_get_contents($file),true);if(!is_array($payload))throw new ValidationException('Anteprima archivio non più disponibile.');
+                $payload=backup_staging_read($config,$file);if(!is_array($payload))throw new ValidationException('Anteprima archivio non più disponibile.');
                 $result=restore_platform_tenant_by_code($pdo,$config,$payload,$code,(int)$user['id']);@unlink($file);unset($_SESSION['platform_backup_preview']);
                 flash('Tenant '.$code.' ripristinato dall’archivio unico; altri tenant preservati. Snapshot pre-ripristino: '.$result['rollback']);redirect('?page=platform&view=schools#school-'.$result['tenant_id']);}
             case 'preview_tenant_backup':
@@ -3554,27 +3567,29 @@ function handle_platform_action(PDO $pdo, array $config, array $user): void {
                 try{$raw=json_decode((string)file_get_contents($_FILES['backup']['tmp_name']),true,512,JSON_THROW_ON_ERROR);}catch(JsonException){throw new ValidationException('Backup tenant non valido.');}
                 $payload=validate_tenant_backup(tenant_backup_decrypt($raw,(string)($_POST['passphrase']??'')));
                 $dir=JISSHI_ROOT.'/jisshi-storage/backup-staging';if(!is_dir($dir))mkdir($dir,0770,true);@file_put_contents($dir.'/.htaccess',"Require all denied\nDeny from all\n");
-                $token=bin2hex(random_bytes(16));file_put_contents($dir.'/'.$token.'.json',json_encode($payload,JSON_UNESCAPED_UNICODE),LOCK_EX);@chmod($dir.'/'.$token.'.json',0600);
+                $token=bin2hex(random_bytes(16));backup_staging_write($config,$dir.'/'.$token.'.json',$payload);
                 $_SESSION['tenant_backup_preview']=['token'=>$token,'tenant_id'=>$tenantId,'manifest'=>['version'=>$payload['version']??'','created_at'=>$payload['created_at']??'','tenant'=>$payload['tenant']??[],'counts'=>$payload['counts']??[],'checksum'=>$payload['checksum']??'']];
                 audit($pdo,$config,$tenantId,(int)$user['id'],'tenant_backup_preview','');flash('Anteprima backup tenant pronta: verifica contenuto e conferma forte.');redirect('?page=platform&view=system');
             case 'confirm_tenant_backup':
                 $preview=$_SESSION['tenant_backup_preview']??null;if(!$preview)throw new ValidationException('Nessuna anteprima backup tenant attiva.');
                 if(trim((string)($_POST['confirm_text']??''))!=='RIPRISTINA TENANT')throw new ValidationException('Scrivi RIPRISTINA TENANT per confermare.');
                 $file=JISSHI_ROOT.'/jisshi-storage/backup-staging/'.preg_replace('/[^a-f0-9]/','',(string)$preview['token']).'.json';
-                $payload=json_decode((string)@file_get_contents($file),true);if(!is_array($payload))throw new ValidationException('Anteprima backup non più disponibile.');
+                $payload=backup_staging_read($config,$file);if(!is_array($payload))throw new ValidationException('Anteprima backup non più disponibile.');
                 $rollback=restore_tenant_backup($pdo,$config,$payload,(int)$preview['tenant_id'],(int)$user['id']);@unlink($file);unset($_SESSION['tenant_backup_preview']);
                 flash('Backup tenant ripristinato in isolamento. Snapshot pre-ripristino: '.$rollback);redirect('?page=platform&view=schools#school-'.(int)$preview['tenant_id']);
             case 'restore_backup':
-                if(empty($_POST['confirm'])) throw new ValidationException('Conferma di ripristino mancante.');
+                if(trim((string)($_POST['confirm_text']??''))!=='RIPRISTINA PIATTAFORMA') throw new ValidationException('Scrivi RIPRISTINA PIATTAFORMA per confermare.');
                 if(empty($_FILES['backup']['tmp_name'])||!is_uploaded_file($_FILES['backup']['tmp_name'])||($_FILES['backup']['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK) throw new ValidationException('File backup non ricevuto.');
                 if((int)($_FILES['backup']['size']??0)>50*1024*1024) throw new ValidationException('Archivio troppo grande: massimo 50 MB.');
                 try { $data=json_decode((string)file_get_contents($_FILES['backup']['tmp_name']),true,64,JSON_THROW_ON_ERROR); }
                 catch(JsonException) { throw new ValidationException('Backup non valido.'); }
                 if(!is_array($data))throw new ValidationException('Archivio non valido.');$data=validate_platform_backup(tenant_backup_decrypt($data,(string)($_POST['passphrase']??'')));
+                $rollbackDir=JISSHI_ROOT.'/jisshi-storage/backup-rollback';$rollbackFile=$rollbackDir.'/platform-'.date('Ymd-His').'-'.bin2hex(random_bytes(3)).'.json';
+                backup_staging_write($config,$rollbackFile,platform_backup_data($pdo,$config));
                 restore_backup($pdo,$config,$data);backup_run_record($pdo,$config,null,'platform','restore',$data,(int)$user['id'],false);
                 create_schema($pdo,$config);
                 audit($pdo,$config,null,(int)$user['id'],'backup_restored','');
-                flash('Backup completo ripristinato.'); redirect('?page=platform&view=system');
+                flash('Backup completo ripristinato. Snapshot pre-ripristino cifrato: '.basename($rollbackFile)); redirect('?page=platform&view=system');
             default:
                 throw new ValidationException('Azione piattaforma non riconosciuta.');
         }
@@ -4218,13 +4233,13 @@ function handle_action(PDO $pdo, array $config, array $user, array $context): vo
                 audit($pdo,$config,$tenant,(int)$user['id'],'students_imported',$created.'/'.$updated.'/'.$skipped.'/'.$errors);
                 flash('Importati '.$created.' studenti. Aggiornati '.$updated.', saltati '.$skipped.', errori '.$errors.'.');
                 redirect('?page=admin&view=imports');
-            case 'setup_mfa':{ $alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';$secret='';for($i=0;$i<32;$i++)$secret.=$alphabet[random_int(0,31)];$_SESSION['mfa_pending_secret']=$secret;flash('Segreto MFA generato: inseriscilo nell’app autenticatore e conferma con il codice.');redirect('?page=security');}
-            case 'enable_mfa':{ $secret=(string)($_SESSION['mfa_pending_secret']??'');if($secret===''||!totp_verify($secret,(string)($_POST['mfa_code']??'')))throw new ValidationException('Codice MFA non valido.');
+            case 'setup_mfa':{ require_current_password($pdo,$config,(int)$user['id']);$alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';$secret='';for($i=0;$i<32;$i++)$secret.=$alphabet[random_int(0,31)];$_SESSION['mfa_pending_secret']=$secret;flash('Segreto MFA generato: inseriscilo nell’app autenticatore e conferma con il codice.');redirect('?page=security');}
+            case 'enable_mfa':{ require_current_password($pdo,$config,(int)$user['id']);$secret=(string)($_SESSION['mfa_pending_secret']??'');$counter=$secret!==''?totp_verify_counter($secret,(string)($_POST['mfa_code']??'')):null;if($counter===null)throw new ValidationException('Codice MFA non valido.');
                 $iv=random_bytes(12);$tag='';$cipher=openssl_encrypt($secret,'aes-256-gcm',integration_crypt_key($config),OPENSSL_RAW_DATA,$iv,$tag);
-                execute_sql($pdo,'INSERT INTO '.table($config,'identity_mfa').' (identity_id,secret_encrypted,enabled,created_at,updated_at) VALUES (?,?,1,?,?) ON DUPLICATE KEY UPDATE secret_encrypted=VALUES(secret_encrypted),enabled=1,updated_at=VALUES(updated_at)',[(int)$user['id'],json_encode(['iv'=>base64_encode($iv),'tag'=>base64_encode($tag),'ciphertext'=>base64_encode($cipher)]),now(),now()]);
+                execute_sql($pdo,'INSERT INTO '.table($config,'identity_mfa').' (identity_id,secret_encrypted,enabled,last_counter,created_at,updated_at) VALUES (?,?,1,?,?,?) ON DUPLICATE KEY UPDATE secret_encrypted=VALUES(secret_encrypted),enabled=1,last_counter=VALUES(last_counter),updated_at=VALUES(updated_at)',[(int)$user['id'],json_encode(['iv'=>base64_encode($iv),'tag'=>base64_encode($tag),'ciphertext'=>base64_encode($cipher)]),$counter,now(),now()]);
                 unset($_SESSION['mfa_pending_secret']);audit($pdo,$config,$tenant,(int)$user['id'],'mfa_enabled','');flash('MFA attiva.');redirect('?page=security');}
-            case 'disable_mfa':{ $mfa=mfa_secret($pdo,$config,(int)$user['id']);if(!$mfa||!totp_verify($mfa['secret'],(string)($_POST['mfa_code']??'')))throw new ValidationException('Codice MFA non valido.');
-                execute_sql($pdo,'UPDATE '.table($config,'identity_mfa').' SET enabled=0,updated_at=? WHERE identity_id=?',[now(),(int)$user['id']]);audit($pdo,$config,$tenant,(int)$user['id'],'mfa_disabled','');flash('MFA disattivata.');redirect('?page=security');}
+            case 'disable_mfa':{ require_current_password($pdo,$config,(int)$user['id']);$mfa=mfa_secret($pdo,$config,(int)$user['id']);$counter=$mfa?totp_verify_counter($mfa['secret'],(string)($_POST['mfa_code']??'')):null;if($counter===null||($mfa['last_counter']!==null&&$counter<=$mfa['last_counter']))throw new ValidationException('Codice MFA non valido o già utilizzato.');
+                execute_sql($pdo,'UPDATE '.table($config,'identity_mfa').' SET enabled=0,last_counter=?,updated_at=? WHERE identity_id=?',[$counter,now(),(int)$user['id']]);audit($pdo,$config,$tenant,(int)$user['id'],'mfa_disabled','');flash('MFA disattivata.');redirect('?page=security');}
             case 'generate_recovery_codes':{
                 $identity=fetch_one($pdo,'SELECT password_hash FROM '.table($config,'identities').' WHERE id=?',[(int)$user['id']]);
                 if(!$identity||!password_verify((string)($_POST['current_password']??''),(string)$identity['password_hash']))throw new ValidationException('Password attuale non corretta.');
@@ -4267,6 +4282,17 @@ function handle_action(PDO $pdo, array $config, array $user, array $context): vo
                 $visibility=in_array($_POST['visibility']??'',['staff','published','restricted'],true)?$_POST['visibility']:'staff';
                 if($module==='inclusione'&&$visibility==='published')$visibility='restricted';
                 $meta=module_metadata_from_post($module);
+                if($module==='libri'&&!empty($meta['isbn'])){
+                    $isbn=strtoupper(preg_replace('/[^0-9X]/','',(string)$meta['isbn']));$valid=false;
+                    if(strlen($isbn)===13&&ctype_digit($isbn)){$sum=0;for($i=0;$i<13;$i++)$sum+=(int)$isbn[$i]*($i%2?3:1);$valid=$sum%10===0;}
+                    elseif(strlen($isbn)===10){$sum=0;for($i=0;$i<10;$i++)$sum+=(10-$i)*($isbn[$i]==='X'?10:(int)$isbn[$i]);$valid=$sum%11===0;}
+                    if(!$valid)throw new ValidationException('ISBN non valido.');
+                    $meta['isbn']=$isbn;
+                }
+                if($module==='libri'&&in_array($type,['prestito','comodato'],true)&&!empty($meta['copy_code'])){
+                    $active=fetch_all($pdo,'SELECT metadata FROM '.table($config,'module_records').' WHERE tenant_id=? AND module="libri" AND record_type IN ("prestito","comodato") AND status NOT IN ("completed","archived","cancelled")',[$tenant]);
+                    foreach($active as $row){$m=json_decode((string)$row['metadata'],true);if(is_array($m)&&strcasecmp((string)($m['copy_code']??''),(string)$meta['copy_code'])===0)throw new ValidationException('Copia già in prestito/comodato attivo.');}
+                }
                 $pdo->beginTransaction();
                 execute_sql($pdo,'INSERT INTO '.table($config,'module_records').' (tenant_id,module,record_type,title,status,visibility,student_id,class_id,campus_id,subject_id,starts_at,ends_at,due_date,amount_cents,quantity,unit,reference_code,details,metadata,retention_until,search_name,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                  [$tenant,$module,$type,$title,'draft',$visibility,module_validate_link($pdo,$config,$tenant,'students',$_POST['student_id']??0,'Studente'),module_validate_link($pdo,$config,$tenant,'classes',$_POST['class_id']??0,'Classe'),module_validate_link($pdo,$config,$tenant,'campuses',$_POST['campus_id']??0,'Plesso'),module_validate_link($pdo,$config,$tenant,'subjects',$_POST['subject_id']??0,'Materia'),$starts,$ends,optional_date($_POST['due_date']??'','Scadenza'),$cents,$quantity===''?null:(float)str_replace(',','.',$quantity),clean_text($_POST['unit']??'',40,'Unità',false)?:null,clean_text($_POST['reference_code']??'',120,'Riferimento',false)?:null,clean_text($_POST['details']??'',5000,'Dettagli',false)?:null,json_encode($meta,JSON_UNESCAPED_UNICODE),optional_date($_POST['retention_until']??'','Conservazione'),normalize_search($title.' '.$type.' '.($_POST['reference_code']??'')), (int)$user['id'],now(),now()]);
@@ -4417,6 +4443,23 @@ function write_attachment_file(string $stored,string $content): void {
     if(file_put_contents($path,$content,LOCK_EX)===false)throw new ValidationException('Scrittura allegato ripristinato non riuscita.');
     @chmod($path,0600);
 }
+
+function backup_staging_write(array $config,string $path,array $payload): void {
+    $dir=dirname($path);if(!is_dir($dir))mkdir($dir,0770,true);
+    @file_put_contents($dir.'/.htaccess',"Require all denied\nDeny from all\n");@file_put_contents($dir.'/index.html','');
+    $envelope=['app'=>'jisshi','encrypted_at_rest'=>true,'payload_encrypted'=>secret_encrypt($config,json_encode($payload,JSON_UNESCAPED_UNICODE))];
+    if(file_put_contents($path,json_encode($envelope,JSON_UNESCAPED_UNICODE),LOCK_EX)===false)throw new ValidationException('Scrittura staging backup non riuscita.');
+    @chmod($path,0600);
+}
+function backup_staging_read(array $config,string $path): ?array {
+    $raw=json_decode((string)@file_get_contents($path),true);if(!is_array($raw))return null;
+    if(!empty($raw['encrypted_at_rest'])&&!empty($raw['payload_encrypted'])){
+        $plain=secret_decrypt($config,(string)$raw['payload_encrypted']);
+        $payload=$plain===null?null:json_decode($plain,true);
+        return is_array($payload)?$payload:null;
+    }
+    return $raw;
+}
 function tenant_backup_data(PDO $pdo,array $config,int $tenantId): array {
     $tenant=fetch_one($pdo,'SELECT * FROM '.table($config,'tenants').' WHERE id=?',[$tenantId]); if(!$tenant)throw new ValidationException('Scuola non trovata.');
     $tables=[];$counts=[];
@@ -4437,14 +4480,15 @@ function tenant_backup_data(PDO $pdo,array $config,int $tenantId): array {
 }
 function tenant_backup_encrypt(array $payload,string $passphrase): array {
     if(strlen($passphrase)<12)throw new ValidationException('La passphrase di backup deve avere almeno 12 caratteri.');
-    $salt=random_bytes(16);$iv=random_bytes(12);$key=hash_pbkdf2('sha256',$passphrase,$salt,210000,32,true);$tag='';
+    $salt=random_bytes(16);$iv=random_bytes(12);$key=hash_pbkdf2('sha256',$passphrase,$salt,600000,32,true);$tag='';
     $cipher=openssl_encrypt(json_encode($payload,JSON_UNESCAPED_UNICODE),'aes-256-gcm',$key,OPENSSL_RAW_DATA,$iv,$tag);
     if($cipher===false)throw new ValidationException('Cifratura backup non riuscita.');
-    return ['app'=>'jisshi','scope'=>$payload['scope']??'tenant','encrypted'=>true,'version'=>JISSHI_VERSION,'created_at'=>now(),'tenant'=>$payload['tenant']??null,'tenants'=>$payload['tenants']??[],'counts'=>$payload['counts'],'checksum'=>$payload['checksum'],'kdf'=>'pbkdf2-sha256-210000','salt'=>base64_encode($salt),'iv'=>base64_encode($iv),'tag'=>base64_encode($tag),'ciphertext'=>base64_encode($cipher)];
+    return ['app'=>'jisshi','scope'=>$payload['scope']??'tenant','encrypted'=>true,'version'=>JISSHI_VERSION,'created_at'=>now(),'tenant'=>$payload['tenant']??null,'tenants'=>$payload['tenants']??[],'counts'=>$payload['counts'],'checksum'=>$payload['checksum'],'kdf'=>'pbkdf2-sha256-600000','salt'=>base64_encode($salt),'iv'=>base64_encode($iv),'tag'=>base64_encode($tag),'ciphertext'=>base64_encode($cipher)];
 }
 function tenant_backup_decrypt(array $data,string $passphrase): array {
     if(empty($data['encrypted']))return $data;
-    $key=hash_pbkdf2('sha256',$passphrase,base64_decode((string)$data['salt']),210000,32,true);
+    $iterations=preg_match('/-(\d+)$/',(string)($data['kdf']??''),$km)?max(100000,min(2000000,(int)$km[1])):210000;
+    $key=hash_pbkdf2('sha256',$passphrase,base64_decode((string)$data['salt']),$iterations,32,true);
     $plain=openssl_decrypt(base64_decode((string)$data['ciphertext']),'aes-256-gcm',$key,OPENSSL_RAW_DATA,base64_decode((string)$data['iv']),base64_decode((string)$data['tag']));
     $payload=$plain===false?null:json_decode($plain,true); if(!is_array($payload))throw new ValidationException('Passphrase errata o backup cifrato non valido.'); return $payload;
 }
@@ -4463,7 +4507,7 @@ function restore_tenant_backup(PDO $pdo,array $config,array $data,int $targetTen
     $data=validate_tenant_backup($data);$target=fetch_one($pdo,'SELECT * FROM '.table($config,'tenants').' WHERE id=?',[$targetTenantId]);if(!$target)throw new ValidationException('Scuola di destinazione non trovata.');
     $dir=JISSHI_ROOT.'/jisshi-storage/backup-rollback';if(!is_dir($dir))mkdir($dir,0770,true);@file_put_contents($dir.'/.htaccess',"Require all denied\nDeny from all\n");
     $rollbackFile=$dir.'/tenant-'.$targetTenantId.'-'.date('Ymd-His').'-'.bin2hex(random_bytes(3)).'.json';
-    file_put_contents($rollbackFile,json_encode(tenant_backup_data($pdo,$config,$targetTenantId),JSON_UNESCAPED_UNICODE),LOCK_EX);@chmod($rollbackFile,0600);
+    backup_staging_write($config,$rollbackFile,tenant_backup_data($pdo,$config,$targetTenantId));
     $tables=$data['tables'];$maps=[];$attachmentFiles=[];foreach($data['attachments_files']??[] as $f)$attachmentFiles[$f['stored_name']]=$f;$pendingFiles=[];
     $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
     try{$pdo->beginTransaction();
@@ -4551,12 +4595,16 @@ function integration_validate_payload(string $code,array $payload): array {
 }
 function integration_queue(PDO $pdo,array $config,string $code,?int $tenantId,string $operation,array $payload): int {
     $errors=integration_validate_payload($code,$payload);if($errors)throw new ValidationException(implode('; ',$errors));
-    $safe=['integration'=>$code,'tenant_id'=>$tenantId,'operation'=>$operation,'payload_hash'=>hash('sha256',json_encode($payload,JSON_UNESCAPED_UNICODE)),'mode'=>'mock','attempt'=>0];
+    $safe=['integration'=>$code,'tenant_id'=>$tenantId,'operation'=>$operation,'payload_hash'=>hash('sha256',json_encode($payload,JSON_UNESCAPED_UNICODE)),'payload_encrypted'=>secret_encrypt($config,json_encode($payload,JSON_UNESCAPED_UNICODE)),'mode'=>'mock','attempt'=>0];
     execute_sql($pdo,'INSERT INTO '.table($config,'jobs').' (type,payload,run_at,status,created_at) VALUES (?,?,?,?,?)',['integration_delivery',json_encode($safe),now(),'pending',now()]);
     return (int)$pdo->lastInsertId();
 }
 function integration_process_delivery(PDO $pdo,array $config,array $payload): void {
     $code=(string)($payload['integration']??'');$cfg=integration_config($pdo,$config,$code);$def=integration_definitions()[$code]??null;if(!$def)throw new ValidationException('Adapter integrazione sconosciuto.');
+    if(!empty($payload['payload_encrypted'])){
+        $plain=secret_decrypt($config,(string)$payload['payload_encrypted']);$inner=$plain===null?null:json_decode($plain,true);
+        if(!is_array($inner)||integration_validate_payload($code,$inner))throw new ValidationException('Tracciato integrazione in coda non valido.');
+    }
     if(($cfg['environment']??'mock')!=='mock'&&str_contains(integration_status($cfg,$def),'attesa'))throw new ValidationException('Integrazione non attiva: requisiti esterni incompleti.');
     audit($pdo,$config,isset($payload['tenant_id'])?(int)$payload['tenant_id']:null,null,'integration_mock_processed',$code.':'.($payload['operation']??''));
 }
@@ -4849,9 +4897,21 @@ if($_SERVER['REQUEST_METHOD']==='POST'&&($_POST['action']??'')==='login'){
     $identity=filter_var($email,FILTER_VALIDATE_EMAIL) ? fetch_one($pdo,'SELECT * FROM '.table($config,'identities').' WHERE email=?',[$email]) : null;
     $hash=$identity ? (string)$identity['password_hash'] : '$2y$10$0j2TUCvQO3HOb9v/ELkt/esZHPRjlyoyfezPq2K8oii6IV9BngUim';
     $ok=$identity && (($identity['status']??'active')==='active') && strlen($password)<=200 && password_verify($password,$hash);
+    if($ok){
+        $mfa=mfa_secret($pdo,$config,(int)$identity['id']);
+        if($mfa&&$mfa['enabled']){
+            $counter=totp_verify_counter($mfa['secret'],(string)($_POST['mfa_code']??''));
+            $totpOk=$counter!==null&&($mfa['last_counter']===null||$counter>$mfa['last_counter']);
+            if($totpOk)execute_sql($pdo,'UPDATE '.table($config,'identity_mfa').' SET last_counter=?,updated_at=? WHERE identity_id=?',[$counter,now(),(int)$identity['id']]);
+            elseif(!recovery_code_consume($pdo,$config,(int)$identity['id'],(string)($_POST['mfa_code']??''))){
+                execute_sql($pdo,'INSERT INTO '.table($config,'login_attempts').' (identifier_hash,ip_hash,success,attempted_at) VALUES (?,?,0,?)',[$identifierHash,$ipHash,now()]);
+                audit($pdo,$config,null,(int)$identity['id'],'login_mfa_failed','');
+                login_page('Codice MFA mancante o non valido.',$demoEnabled);exit;
+            }
+        }
+    }
     execute_sql($pdo,'INSERT INTO '.table($config,'login_attempts').' (identifier_hash,ip_hash,success,attempted_at) VALUES (?,?,?,?)',[$identifierHash,$ipHash,$ok?1:0,now()]);
     execute_sql($pdo,'DELETE FROM '.table($config,'login_attempts').' WHERE attempted_at<?',[date('Y-m-d H:i:s',time()-86400)]);
-    if($ok){ $mfa=mfa_secret($pdo,$config,(int)$identity['id']); if($mfa&&$mfa['enabled']&&!totp_verify($mfa['secret'],(string)($_POST['mfa_code']??''))&&!recovery_code_consume($pdo,$config,(int)$identity['id'],(string)($_POST['mfa_code']??''))){login_page('Codice MFA mancante o non valido.',$demoEnabled);exit;} }
     if($ok){
         if(password_needs_rehash((string)$identity['password_hash'],PASSWORD_DEFAULT)){
             execute_sql($pdo,'UPDATE '.table($config,'identities').' SET password_hash=? WHERE id=?',[password_hash($password,PASSWORD_DEFAULT),(int)$identity['id']]);
