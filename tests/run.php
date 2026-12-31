@@ -77,8 +77,11 @@ function http(string $method, string $url, ?string $cookieJar = null, array $fie
     if ($cookieJar) { $args[] = '-b'; $args[] = $cookieJar; $args[] = '-c'; $args[] = $cookieJar; }
     foreach ($headers as $header) { $args[] = '-H'; $args[] = $header; }
     foreach ($fields as $key => $value) {
-        if ($files) { $args[] = '-F'; $args[] = $key . '=' . $value; }
-        else { $args[] = '--data-urlencode'; $args[] = $key . '=' . $value; }
+        foreach ((array)$value as $item) {
+            $fieldName = is_array($value) ? $key . '[]' : $key;
+            if ($files) { $args[] = '-F'; $args[] = $fieldName . '=' . $item; }
+            else { $args[] = '--data-urlencode'; $args[] = $fieldName . '=' . $item; }
+        }
     }
     foreach ($files as $key => $path) { $args[] = '-F'; $args[] = $key . '=@' . $path; }
     $args[] = $url;
@@ -195,15 +198,15 @@ if (!$db['host']) {
 // --- Pacchetto release + mock GitHub + solo bootstrap index.php ---
 $packageDir = $tmp . '/release';
 mkdir($packageDir, 0770, true);
-[$buildCode, $buildOut] = run_cmd(['php', $root . '/tools/build-release.php', '0.1.2', $packageDir]);
-check($buildCode === 0 && is_file($packageDir . '/jisshi-0.1.2.zip') && is_file($packageDir . '/jisshi-0.1.2.zip.sha256'), 'Builder pacchetto ZIP + SHA-256');
-$packageSha = hash_file('sha256', $packageDir . '/jisshi-0.1.2.zip');
+[$buildCode, $buildOut] = run_cmd(['php', $root . '/tools/build-release.php', '0.2.0', $packageDir]);
+check($buildCode === 0 && is_file($packageDir . '/jisshi-0.2.0.zip') && is_file($packageDir . '/jisshi-0.2.0.zip.sha256'), 'Builder pacchetto ZIP + SHA-256');
+$packageSha = hash_file('sha256', $packageDir . '/jisshi-0.2.0.zip');
 $mockPort = free_port();
 $mockRouter = $tmp . '/mock-github.php';
 file_put_contents($mockRouter, '<?php $path=parse_url($_SERVER["REQUEST_URI"],PHP_URL_PATH); $dir=' . var_export($packageDir, true) . ';'
-    . ' if($path==="/latest"){header("Content-Type: application/json"); echo json_encode(["tag_name"=>"v0.1.2","assets"=>[['
-    . '"name"=>"jisshi-0.1.2.zip","browser_download_url"=>"http://127.0.0.1:' . $mockPort . '/jisshi-0.1.2.zip"],['
-    . '"name"=>"jisshi-0.1.2.zip.sha256","browser_download_url"=>"http://127.0.0.1:' . $mockPort . '/jisshi-0.1.2.zip.sha256"]]]); exit;}'
+    . ' if($path==="/latest"){header("Content-Type: application/json"); echo json_encode(["tag_name"=>"v0.2.0","assets"=>[['
+    . '"name"=>"jisshi-0.2.0.zip","browser_download_url"=>"http://127.0.0.1:' . $mockPort . '/jisshi-0.2.0.zip"],['
+    . '"name"=>"jisshi-0.2.0.zip.sha256","browser_download_url"=>"http://127.0.0.1:' . $mockPort . '/jisshi-0.2.0.zip.sha256"]]]); exit;}'
     . ' $file=$dir.$path; if(is_file($file)){header("Content-Type: application/octet-stream"); readfile($file); exit;} http_response_code(404);');
 start_process(['php', '-S', '127.0.0.1:' . $mockPort, $mockRouter], $tmp . '/mock-github.log');
 check(wait_tcp($mockPort), 'Mock GitHub Releases raggiungibile');
@@ -224,7 +227,7 @@ $jar = fn(string $name): string => $tmp . '/' . $name . '.cookies';
 $bootstrapPage = http('GET', $base, $jar('installer'));
 check($bootstrapPage['status'] === 200 && contains($bootstrapPage['body'], 'Scarica e installa da GitHub'), 'Bootstrap installer raggiungibile');
 $bootstrapHeaders = $bootstrapPage['headers'];
-$badShaUpload = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($bootstrapPage['body']),'action'=>'bootstrap_upload_install','sha256'=>str_repeat('0',64)], [], ['package'=>$packageDir . '/jisshi-0.1.2.zip']);
+$badShaUpload = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($bootstrapPage['body']),'action'=>'bootstrap_upload_install','sha256'=>str_repeat('0',64)], [], ['package'=>$packageDir . '/jisshi-0.2.0.zip']);
 check(contains($badShaUpload['body'], 'Checksum SHA-256 non corrispondente') && !is_file($app . '/app/application.php'), 'Checksum errato rifiutato prima estrazione');
 $traversalZip = $tmp . '/traversal.zip';
 $zip = new ZipArchive(); $zip->open($traversalZip, ZipArchive::CREATE | ZipArchive::OVERWRITE);
@@ -234,7 +237,7 @@ $traversalUpload = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($bootst
 check(contains($traversalUpload['body'], 'percorso non consentito') && !is_file($tmp . '/evil.php'), 'Path traversal nel ZIP rifiutato');
 $bootstrapPage = http('GET', $base, $jar('installer'));
 $packageInstalled = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($bootstrapPage['body']),'action'=>'bootstrap_install']);
-check(contains($packageInstalled['body'], 'Pacchetto Jisshi 0.1.2 installato'), 'Bootstrap scarica pacchetto da mock GitHub');
+check(contains($packageInstalled['body'], 'Pacchetto Jisshi 0.2.0 installato'), 'Bootstrap scarica pacchetto da mock GitHub');
 check(is_file($app . '/app/application.php') && is_file($app . '/public/assets/vendor/bootstrap/css/bootstrap.min.css'), 'Pacchetto estratto con app e asset separati');
 check(is_file($app . '/jisshi-storage/installed-release.json'), 'Manifest installato registrato in storage');
 
@@ -288,11 +291,22 @@ check(contains($platform['body'], 'Piattaforma vuota') && contains($platform['bo
 $createSchool = http('POST', $base . '?page=platform', $jar('installer'), [
     '_csrf' => csrf($platform['body']), 'action' => 'create_school', 'name' => 'Scuola Reale Test', 'code' => 'TEST000001',
     'type' => 'statale', 'levels' => 'Primaria, Secondaria I grado', 'campuses' => 'Sede centrale',
-    'admin_name' => 'Admin Scuola', 'admin_email' => 'admin-scuola@test.local', 'admin_password' => 'AdminScuola2026!',
+    'admin_name' => 'Admin Scuola', 'admin_email' => 'admin-scuola@test.local',
 ]);
 $platformAfterSchool = http('GET', $base . '?page=platform', $jar('installer'));
 check(contains($platformAfterSchool['body'], 'Scuola creata') && contains($platformAfterSchool['body'], 'Scuola Reale Test'), 'Superadmin crea scuola reale e admin scolastico');
 check((int)$q("SELECT COUNT(*) c FROM `{$prefix}tenants` WHERE is_demo=0")['c'] === 1, 'Scuola reale registrata come non demo');
+check(contains($platformAfterSchool['body'], 'Link di invito monouso'), 'Creazione scuola genera invito amministratore');
+preg_match('/token=([A-Za-z0-9_-]+)/', html_entity_decode($platformAfterSchool['body']), $inviteMatch);
+$schoolAdminInvite = $inviteMatch[1] ?? '';
+$activation = http('GET', $base . '?page=activate&token=' . urlencode($schoolAdminInvite), $jar('schooladmin'));
+check(contains($activation['body'], 'Attiva il tuo accesso') && contains($activation['body'], 'Scuola Reale Test'), 'Pagina attivazione invito amministratore');
+http('POST', $base . '?page=activate&token=' . urlencode($schoolAdminInvite), $jar('schooladmin'), [
+    '_csrf' => csrf($activation['body']), 'action' => 'activate_invite', 'token' => $schoolAdminInvite,
+    'name' => 'Admin Scuola', 'password' => 'AdminScuola2026!', 'password_confirm' => 'AdminScuola2026!',
+]);
+$activationReuse = http('GET', $base . '?page=activate&token=' . urlencode($schoolAdminInvite), $jar('schooladmin-reuse'));
+check(contains($activationReuse['body'], 'già utilizzato'), 'Invito monouso non riutilizzabile');
 $schoolAdminLogin = login($base, $jar('schooladmin'), 'admin-scuola@test.local', 'AdminScuola2026!');
 check($schoolAdminLogin['status'] === 302 && contains($schoolAdminLogin['headers'], 'page=dashboard'), 'Login amministratore scuola');
 $schoolAdminPlatform = http('GET', $base . '?page=platform', $jar('schooladmin'));
@@ -300,7 +314,7 @@ check($schoolAdminPlatform['status'] === 403 && contains($schoolAdminPlatform['b
 $schoolAdminDashboard = http('GET', $base . '?page=dashboard', $jar('schooladmin'));
 $forbiddenCreate = http('POST', $base . '?page=platform', $jar('schooladmin'), [
     '_csrf' => csrf($schoolAdminDashboard['body']), 'action' => 'create_school', 'name' => 'Scuola Vietata', 'code' => 'VIETATA001',
-    'type' => 'privata', 'levels' => '', 'campuses' => '', 'admin_name' => 'X', 'admin_email' => 'x@test.local', 'admin_password' => 'PasswordTest2026!',
+    'type' => 'privata', 'levels' => '', 'campuses' => '', 'admin_name' => 'X', 'admin_email' => 'x@test.local',
 ]);
 check($forbiddenCreate['status'] === 403, 'Admin scuola non crea scuole');
 $realTenant = $q("SELECT id FROM `{$prefix}tenants` WHERE code='TEST000001'");
@@ -370,7 +384,7 @@ check($secretaryBackup['status'] === 403, 'Segreteria non scarica backup complet
 $peopleSecretary = http('GET', $base . '?page=people', $jar('secretary'));
 $escalation = http('POST', $base . '?page=people', $jar('secretary'), [
     '_csrf' => csrf($peopleSecretary['body']), 'action' => 'create_user', 'name' => 'Escalation', 'email' => 'escalation@test.local',
-    'password' => 'Escalation2026!', 'role' => 'admin',
+    'role' => 'admin',
 ]);
 check($escalation['status'] === 403, 'Segreteria non crea amministratori');
 
@@ -392,7 +406,59 @@ http('POST', $base . '?page=people', $jar('admin'), [
     '_csrf' => csrf($peopleAdmin['body']), 'action' => 'create_student', 'first_name' => 'Cross', 'last_name' => 'Tenant', 'class_id' => (string)$lumenClass['id'],
 ]);
 $peopleAfterCross = http('GET', $base . '?page=people', $jar('admin'));
-check(contains($peopleAfterCross['body'], 'Classe non trovata in questa scuola'), 'Creazione studente cross-tenant rifiutata');
+check(contains($peopleAfterCross['body'], 'Classe non trovata'), 'Creazione studente cross-tenant rifiutata');
+
+$configPage = http('GET', $base . '?page=classes&view=config&level_code=primaria', $jar('admin'));
+check(contains($configPage['body'], 'Configurazione guidata') && contains($configPage['body'], '5ª B') && contains($configPage['body'], 'Sezioni'), 'Preset primaria con sezioni e anteprima classi');
+http('POST', $base . '?page=classes&view=config', $jar('admin'), [
+    '_csrf' => csrf($configPage['body']), 'action' => 'apply_school_preset', 'level_code' => 'secondaria_1',
+    'school_type' => 'statale', 'sections' => ['A','B','C'], 'generate_classes' => '1', 'generate_subjects' => '1',
+]);
+$configAfter = http('GET', $base . '?page=classes&view=config', $jar('admin'));
+check(contains($configAfter['body'], 'Configurazione applicata') && contains($configAfter['body'], 'Secondaria di primo grado'), 'Preset secondaria primo grado applicato');
+check((int)$q("SELECT COUNT(*) c FROM `{$prefix}classes` WHERE level_code='secondaria_1' AND grade_year BETWEEN 1 AND 3")['c'] >= 9, 'Classi generate anno per sezione');
+$platformRefs = http('GET', $base . '?page=platform', $jar('installer'));
+check(contains($platformRefs['body'], 'Riferimenti ministeriali locali') && contains($platformRefs['body'], 'SHA-256'), 'Gestione snapshot ministeriali locali');
+$referenceFile = $tmp . '/reference.csv';
+file_put_contents($referenceFile, "CODICESCUOLA;DENOMINAZIONESCUOLA;CODICEISTITUTO;DESCRIZIONECOMUNE;PROVINCIA;REGIONE;DESCRIZIONETIPOLOGIAGRADOISTRUZIONESCUOLA\nRMEE000001;Scuola Primaria Sintetica;RMIC000001;Roma;Roma;Lazio;Scuola primaria\n");
+http('POST', $base . '?page=platform', $jar('installer'), [
+    '_csrf' => csrf($platformRefs['body']), 'action' => 'import_reference', 'source_code' => 'MIM-SCUOLE-TEST',
+    'source_name' => 'Anagrafe scuole test', 'version' => '2026/2027', 'data_date' => '2026-09-01',
+    'source_url' => 'https://dati.istruzione.it/opendata/opendata/catalogo/elements1?area=Scuole', 'license' => 'IODL 2.0', 'entry_type' => 'school',
+], [], ['reference_file' => $referenceFile]);
+$platformAfterRef = http('GET', $base . '?page=platform&lookup_code=RMEE000001', $jar('installer'));
+check(contains($platformAfterRef['body'], 'Snapshot importato') && contains($platformAfterRef['body'], 'Scuola Primaria Sintetica') && contains($platformAfterRef['body'], 'Roma'), 'Lookup codice meccanografico da snapshot locale');
+
+// Anagrafiche 0.2.0: plessi, anni, relazioni, ricerca, duplicati e qualità dati.
+$classesRegistry = http('GET', $base . '?page=classes&view=campuses', $jar('admin'));
+check(contains($classesRegistry['body'], 'Plessi') && contains($classesRegistry['body'], 'Sede'), 'Gestione plessi disponibile');
+$yearsRegistry = http('GET', $base . '?page=classes&view=years', $jar('admin'));
+check(contains($yearsRegistry['body'], 'Anni scolastici') && contains($yearsRegistry['body'], 'Corrente'), 'Gestione anni scolastici disponibile');
+$peopleSearch = http('GET', $base . '?page=people&view=students&q=rossi', $jar('admin'));
+check(contains($peopleSearch['body'], 'Giulia Rossi') && !contains($peopleSearch['body'], 'Luca Bianchi'), 'Ricerca anagrafica filtrata');
+$giulia = $q("SELECT s.id,s.class_id FROM `{$prefix}students` s JOIN `{$prefix}tenants` t ON t.id=s.tenant_id WHERE s.first_name='Giulia' AND t.code='RMIC000001'");
+$studentSheet = http('GET', $base . '?page=people&view=students&student_id=' . $giulia['id'], $jar('admin'));
+check(contains($studentSheet['body'], 'Famiglia, tutori e deleghe') && contains($studentSheet['body'], 'Storico iscrizioni'), 'Scheda studente con relazioni e storico');
+http('POST', $base . '?page=people', $jar('admin'), [
+    '_csrf' => csrf($studentSheet['body']), 'action' => 'link_guardian', 'student_id' => (string)$giulia['id'],
+    'first_name' => 'Delegata', 'last_name' => 'Test', 'email' => '', 'phone' => '3330000000',
+    'relation' => 'Delegata al ritiro', 'relation_type' => 'delegate', 'can_pickup' => '1',
+]);
+$studentAfterDelegate = http('GET', $base . '?page=people&view=students&student_id=' . $giulia['id'], $jar('admin'));
+check(contains($studentAfterDelegate['body'], 'Delegata Test') && contains($studentAfterDelegate['body'], 'Ritiro'), 'Delegato senza account collegato allo studente');
+$peopleAdmin = http('GET', $base . '?page=people&view=students', $jar('admin'));
+http('POST', $base . '?page=people', $jar('admin'), [
+    '_csrf' => csrf($peopleAdmin['body']), 'action' => 'create_student', 'first_name' => 'Giulia', 'last_name' => 'Rossi',
+    'birth_date' => (string)($q("SELECT birth_date FROM `{$prefix}students` WHERE id=?", [$giulia['id']])['birth_date'] ?? ''),
+]);
+$peopleAfterDuplicate = http('GET', $base . '?page=people&view=students', $jar('admin'));
+check(contains($peopleAfterDuplicate['body'], 'duplicato'), 'Creazione studente duplicato rifiutata');
+$quality = http('GET', $base . '?page=admin&view=quality', $jar('admin'));
+check(contains($quality['body'], 'Qualità dati') && contains($quality['body'], 'Studenti senza tutore'), 'Report qualità dati disponibile');
+$access = http('GET', $base . '?page=people&view=access', $jar('admin'));
+check(contains($access['body'], 'Invita utente') && !contains($access['body'], 'Password temporanea'), 'Inviti account senza password temporanee');
+check((int)$q("SELECT COUNT(*) c FROM `{$prefix}enrollments` WHERE status='active'")['c'] >= 3, 'Iscrizioni attive create da migrazione/demo');
+check((int)$q("SELECT COUNT(*) c FROM `{$prefix}people`")['c'] >= 5, 'Anagrafiche persone create da migrazione/demo');
 
 $adminPage = http('GET', $base . '?page=admin', $jar('admin'));
 check(!contains($adminPage['body'], 'X-Jisshi-Cron') && !contains($adminPage['body'], 'Scarica backup completo'), 'Admin scuola non vede token/backup completo');
@@ -410,10 +476,13 @@ file_put_contents($backupFile, $backup['body']);
 
 $csvFile = $tmp . '/students.csv';
 file_put_contents($csvFile, "nome;cognome;classe\n=Formula;Test;2ª B\nImportato;Studente;2ª B\n");
-$adminPage = http('GET', $base . '?page=admin', $jar('admin'));
-$import = http('POST', $base . '?page=admin', $jar('admin'), ['_csrf' => csrf($adminPage['body']), 'action' => 'import_students'], [], ['csv' => $csvFile]);
-$adminAfterImport = http('GET', $base . '?page=admin', $jar('admin'));
-check(contains($adminAfterImport['body'], 'Importati 2 studenti'), 'Import CSV studenti');
+$adminPage = http('GET', $base . '?page=admin&view=imports', $jar('admin'));
+$importPreview = http('POST', $base . '?page=admin&view=imports', $jar('admin'), ['_csrf' => csrf($adminPage['body']), 'action' => 'import_preview'], [], ['csv' => $csvFile]);
+$adminPreview = http('GET', $base . '?page=admin&view=imports', $jar('admin'));
+check(contains($adminPreview['body'], 'Anteprima importazione') && contains($adminPreview['body'], '2ª B'), 'Import CSV con anteprima e validazione');
+http('POST', $base . '?page=admin&view=imports', $jar('admin'), ['_csrf' => csrf($adminPreview['body']), 'action' => 'import_commit', 'confirm' => '1', 'create_classes' => '1', 'duplicate_mode' => 'skip']);
+$adminAfterImport = http('GET', $base . '?page=admin&view=imports', $jar('admin'));
+check(contains($adminAfterImport['body'], 'Importati 2 studenti'), 'Import CSV studenti dopo conferma');
 $export = http('POST', $base . '?route=export_students', $jar('admin'), ['_csrf' => csrf($adminAfterImport['body'])]);
 check($export['status'] === 200 && contains($export['body'], "'=Formula"), 'Export CSV neutralizza formule');
 
@@ -455,10 +524,10 @@ $configBefore = file_get_contents($app . '/jisshi-config.php');
 $asset = http('GET', 'http://127.0.0.1:' . $webPort . '/public/assets/css/jisshi.css');
 check($asset['status'] === 200 && contains($asset['body'], 'Bootstrap 5'), 'Asset UI locali serviti separatamente');
 $platform = http('GET', $base . '?page=platform', $jar('installer'));
-$update = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($platform['body']),'action'=>'bootstrap_upload_update','sha256'=>$packageSha], [], ['package'=>$packageDir . '/jisshi-0.1.2.zip']);
-check(contains($update['body'], 'Pacchetto Jisshi 0.1.2 installato'), 'Superadmin aggiorna con ZIP manuale verificato');
+$update = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($platform['body']),'action'=>'bootstrap_upload_update','sha256'=>$packageSha], [], ['package'=>$packageDir . '/jisshi-0.2.0.zip']);
+check(contains($update['body'], 'Pacchetto Jisshi 0.2.0 installato'), 'Superadmin aggiorna con ZIP manuale verificato');
 check(is_file($app . '/public/assets/css/jisshi.css') && is_file($app . '/public/assets/vendor/bootstrap/css/bootstrap.min.css') && is_file($app . '/public/assets/vendor/bootstrap-icons/bootstrap-icons.svg'), 'Asset interfaccia presenti dopo aggiornamento');
-$cssAfterUpdate = http('GET', preg_replace('#/index\.php$#', '', $base) . '/public/assets/css/jisshi.css?v=0.1.2', $jar('installer'));
+$cssAfterUpdate = http('GET', preg_replace('#/index\.php$#', '', $base) . '/public/assets/css/jisshi.css?v=0.2.0', $jar('installer'));
 check($cssAfterUpdate['status'] === 200 && contains($cssAfterUpdate['headers'], 'text/css'), 'CSS locale servito dopo aggiornamento');
 check(file_get_contents($app . '/jisshi-config.php') === $configBefore && file_get_contents($app . '/jisshi-storage/sentinel.txt') === 'preservami', 'Aggiornamento preserva config e storage');
 check((int)$q("SELECT COUNT(*) c FROM `{$prefix}tenants` WHERE code='TEST000001'")['c'] === 1, 'Aggiornamento preserva database/scuole');
@@ -470,7 +539,7 @@ $rollback = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($platform['bod
 check(contains($rollback['body'], 'installato') && is_file($app . '/app/application.php') && file_get_contents($app . '/jisshi-storage/sentinel.txt') === 'preservami', 'Rollback file superadmin preserva storage');
 $platform = http('GET', $base . '?page=platform', $jar('installer'));
 $resume = http('POST', $base, $jar('installer'), ['_csrf'=>csrf($platform['body']),'action'=>'bootstrap_resume']);
-check(contains($resume['body'], 'Pacchetto Jisshi 0.1.2 installato'), 'Aggiornamento riprendibile da staging');
+check(contains($resume['body'], 'Pacchetto Jisshi 0.2.0 installato'), 'Aggiornamento riprendibile da staging');
 
 // Migrazione schema precedente -> pacchetto senza perdita dati.
 $oldPrefix = 'old_' . bin2hex(random_bytes(3)) . '_';
@@ -507,7 +576,7 @@ $legacyLogin = http('POST', $oldBase, $jar('oldadmin'), ['_csrf'=>csrf($legacyPa
 check($legacyLogin['status'] === 302, 'Login legacy bootstrap riuscito');
 $legacyBootstrap = http('GET', $oldBase . '?bootstrap=1', $jar('oldadmin'));
 $legacyInstall = http('POST', $oldBase, $jar('oldadmin'), ['_csrf'=>csrf($legacyBootstrap['body']),'action'=>'bootstrap_install']);
-check(contains($legacyInstall['body'], 'Pacchetto Jisshi 0.1.2 installato') && is_file($oldApp . '/app/application.php'), 'Bootstrap installa pacchetto su installazione precedente in un unico file');
+check(contains($legacyInstall['body'], 'Pacchetto Jisshi 0.2.0 installato') && is_file($oldApp . '/app/application.php'), 'Bootstrap installa pacchetto su installazione precedente in un unico file');
 $oldLogin = login($oldBase, $jar('oldadmin-fresh'), 'vecchio-admin@test.local', 'VecchioAdmin2026!');
 check($oldLogin['status'] === 302 && contains($oldLogin['headers'], 'page=platform'), 'Migrazione promuove amministratore schema precedente a superadmin');
 $oldPlatform = http('GET', $oldBase . '?page=platform', $jar('oldadmin'));

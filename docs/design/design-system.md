@@ -68,7 +68,7 @@ Asset leggeri e precompilati, immagini ottimizzate, caricamento progressivo e ca
 
 ## Interfaccia
 
-Il design system è professionale, semplice e maturo. Bootstrap 5.3.8 e lo sprite Bootstrap Icons sono ospitati localmente, senza CDN o immagini decorative pesanti.
+Il design system è professionale, semplice e maturo. Bootstrap 5.3.9 e lo sprite Bootstrap Icons 1.13.2 (sottoinsieme delle icone utilizzate) sono ospitati localmente, senza CDN o immagini decorative pesanti.
 
 - palette istituzionale blu/navy su sfondo grigio chiaro, superfici bianche e bordi sobri;
 - navigazione laterale navy su desktop, barra superiore con scuola e ruolo sempre visibili;
@@ -99,3 +99,12 @@ Le specifiche dei moduli descrivono le funzioni realizzate o pianificate e i req
 - criteri di accettazione e test per adempimenti, eccezioni, audit ed evidenze documentali.
 
 Lo stato di ogni funzione è indicato come disponibile, in anteprima, in sviluppo, pianificata o fornita tramite integrazione.
+
+## Dipendenze interfaccia
+
+| Componente | Versione | Licenza | Distribuzione |
+| --- | --- | --- | --- |
+| Bootstrap | 5.3.9 | MIT | CSS/JS locali nel pacchetto |
+| Bootstrap Icons | 1.13.2 | MIT | Sprite SVG locale limitato alle icone utilizzate |
+
+Non sono utilizzate librerie PHP o JavaScript aggiuntive a runtime, font remoti, CDN, tracker o analytics. A ogni release vengono verificati aggiornamenti stabili compatibili, licenze, checksum degli asset e regressioni CSP/accessibilità.

@@ -2,6 +2,21 @@
 
 Tutte le modifiche rilevanti di Jisshi sono documentate qui e nelle release GitHub.
 
+## 0.2.0
+
+### Anagrafiche, relazioni e configurazione
+
+- plessi, anni scolastici, persone, iscrizioni e storico relazioni strutturati;
+- classi/gruppi con plesso, anno, sezione, capienza, coordinatore e stato;
+- configurazione guidata per ordine e tipologia, sezioni con pulsanti lettera, generazione classi anno × sezione, materie e indirizzi/opzioni ereditati;
+- studenti, famiglie, tutori multipli, delegati, personale e assegnazioni con validità temporale e permessi;
+- ricerca, filtri, paginazione, schede, azioni massive, trasferimenti, promozioni e report qualità dati;
+- inviti account monouso senza password temporanee conosciute dalla segreteria;
+- import CSV con anteprima, validazione, duplicati, errori e conferma; export ampliato e protetto da formule;
+- snapshot ministeriali locali JSON/XML/CSV con fonte, licenza, versione, data e SHA-256; lookup codice meccanografico e precompilazione verificabile;
+- migrazioni additive/idempotenti da 0.1.2, backup/restore aggiornati e isolamento tenant/plesso rafforzato;
+- Bootstrap aggiornato a 5.3.9 e Bootstrap Icons a 1.13.2, asset locali con licenze MIT incluse.
+
 ## 0.1.2
 
 ### Correzione interfaccia
