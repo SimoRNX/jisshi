@@ -52,3 +52,12 @@ I periodi di valutazione generano bozze di pagella per classe dalle valutazioni 
 Il backup principale è sempre un unico archivio piattaforma con manifest tenant, conteggi, checksum e cifratura opzionale. Il superadmin può ripristinare l'intera piattaforma oppure un solo tenant indicando il codice meccanografico dopo anteprima e conferma forte; vengono salvati snapshot pre-ripristino e rimappate identità e relazioni senza modificare gli altri tenant. I backup selettivi esistenti restano leggibili in compatibilità.
 
 Il pannello piattaforma controlla periodicamente la release ufficiale Jisshi e segnala al superadmin versione disponibile, data, note, impatto, backup e rollback, con azioni di aggiornamento o rinvio.
+
+
+## Avanzamento automatico, consultazione e automazione
+
+Dopo l'avvio manuale di un singolo dataset o di **Aggiorna tutto**, l'elaborazione a blocchi prosegue automaticamente entro budget temporali sicuri per hosting condiviso. L'interfaccia mostra percentuale, record elaborati e tempo trascorso tramite polling; in assenza di JavaScript la pagina si aggiorna automaticamente. La ripresa è possibile tramite cron hosting, cron-job.org, manutenzione opportunistica o sessione superadmin. Sono disponibili solo avvio, pausa, annullamento e riprova dopo errore. **Aggiorna tutto** elabora i dataset in sequenza, salta quelli invariati secondo metadati/ETag, isola gli errori e mostra riepilogo finale con delta e rollback.
+
+Il superadmin può consultare dataset, versioni, stato, provenienza, licenza, checksum, record, delta ed errori, cercare e filtrare i record normalizzati con paginazione, aprire il dettaglio con relazioni istituto principale/plessi e versioni, consultare lo storico importazioni e scaricare un export CSV controllato privo di dati personali.
+
+Con cron attivo è disponibile una finestra notturna configurabile per controllo e aggiornamento automatico delle fonti. Per le nuove versioni applicative il superadmin sceglie solo avviso, automatico o disattivato; l'aggiornamento automatico richiede cron attivo ed esplicita abilitazione e usa backup pre-update, verifica SHA-256/manifest, rollback e audit. Senza cron restano avviso e avvio manuale o automatico in sessione.

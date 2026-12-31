@@ -91,3 +91,5 @@ La password è solo per il database di test e non deve essere riutilizzata in pr
 Esito locale aggiornato a ogni release con conteggio riportato nella pull request.
 
 - percorsi multipli strutturati, plesso principale univoco, sezioni A–Z, migrazione campi testuali, aggiornamento riferimenti ministeriali JSON preferito con fallback CSV/XML, download/parsing streaming, elaborazione a blocchi, tabelle normalizzate, delta, allowlist/staging/checksum/anteprima/rollback e rifiuto esplicito di pagine HTML al posto del dataset.
+
+- avanzamento automatico elaborazione fonti dopo un solo avvio, polling, pausa/annullamento/riprova, coda Aggiorna tutto con errori isolati, consultazione/export record normalizzati senza dati personali, automazione notturna e politica aggiornamento applicativo.

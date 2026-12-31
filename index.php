@@ -6,7 +6,7 @@ declare(strict_types=1);
  * da GitHub Releases, poi delega a app/application.php. Gestisce anche
  * aggiornamenti superadmin, staging, backup file e rollback.
  */
-const JISSHI_BOOTSTRAP_VERSION = '0.4.0';
+const JISSHI_BOOTSTRAP_VERSION = '0.4.1';
 const JISSHI_GITHUB_REPO = 'SimoRNX/jisshi';
 const JISSHI_ROOT = __DIR__;
 const JISSHI_APP_FILE = __DIR__ . '/app/application.php';
@@ -212,6 +212,60 @@ function jb_latest_release_package(): array {
     if (!preg_match('/\b([a-fA-F0-9]{64})\b/', jb_http_get($sha['url'], 4096), $m)) throw new RuntimeException('Checksum SHA-256 della release non valido.');
     return [jb_http_get($zip['url'], JISSHI_MAX_PACKAGE_BYTES), strtolower($m[1]), $zip['version'], $zip['name']];
 }
+
+function jb_setting(PDO $pdo, array $config, string $key, ?string $value = null): ?string {
+    if ($value !== null) {
+        $stmt = $pdo->prepare('INSERT INTO ' . jb_table($config, 'settings') . ' (k,v) VALUES (?,?) ON DUPLICATE KEY UPDATE v=VALUES(v)');
+        $stmt->execute([$key, $value]); return $value;
+    }
+    $stmt = $pdo->prepare('SELECT v FROM ' . jb_table($config, 'settings') . ' WHERE k=?');
+    $stmt->execute([$key]); $row = $stmt->fetch();
+    return $row ? (string)$row['v'] : null;
+}
+function jb_nightly_auto_update(): void {
+    if ((($_GET['route'] ?? '') !== 'maintenance') || (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST')) return;
+    $config = jb_config(); if (!$config || !is_file(JISSHI_APP_FILE)) return;
+    $expected = (string)($config['cron_token'] ?? ''); $provided = (string)($_SERVER['HTTP_X_JISSHI_CRON'] ?? '');
+    if (strlen($expected) < 32 || !hash_equals($expected, $provided)) return;
+    $pdo = null; $flag = JISSHI_STORAGE_DIR . '/maintenance.flag';
+    try {
+        $pdo = new PDO(sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', (string)$config['db_host'], (int)($config['db_port'] ?? 3306), (string)$config['db_name']),
+            (string)$config['db_user'], (string)$config['db_pass'],
+            [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_EMULATE_PREPARES=>false]);
+        if (jb_setting($pdo, $config, 'app_update_policy') !== 'auto') return;
+        $cronMode = jb_setting($pdo, $config, 'cron_mode') ?: (string)($config['cron_mode'] ?? 'none');
+        if ($cronMode === 'none') return;
+        $start = jb_setting($pdo, $config, 'nightly_start') ?: '02:00';
+        $end = jb_setting($pdo, $config, 'nightly_end') ?: '05:00';
+        if (!preg_match('/^\d{2}:\d{2}$/', $start)) $start = '02:00';
+        if (!preg_match('/^\d{2}:\d{2}$/', $end)) $end = '05:00';
+        $now = date('H:i');
+        $inWindow = $start === $end || ($start < $end ? ($now >= $start && $now < $end) : ($now >= $start || $now < $end));
+        if (!$inWindow) return;
+        $today = date('Y-m-d');
+        if (jb_setting($pdo, $config, 'nightly_app_update_date') === $today) return;
+        jb_setting($pdo, $config, 'nightly_app_update_date', $today);
+        [$zipBody, $sha, $version, $assetName] = jb_latest_release_package();
+        $installed = json_decode((string)@file_get_contents(JISSHI_STORAGE_DIR . '/installed-release.json'), true);
+        $current = is_array($installed) ? (string)($installed['version'] ?? JISSHI_BOOTSTRAP_VERSION) : JISSHI_BOOTSTRAP_VERSION;
+        if (!version_compare($version, $current, '>')) { jb_audit($pdo, $config, null, 'app_nightly_update_current', $current); return; }
+        jb_ensure_dir(JISSHI_STORAGE_DIR);
+        file_put_contents($flag, json_encode(['started_at'=>date('c'),'from'=>$current,'to'=>$version]) . "\n", LOCK_EX);
+        try {
+            // jb_install_package verifica SHA-256/manifest, crea backup file e rollback automatico in caso di errore.
+            $manifest = jb_install_package($zipBody, $sha, 'GitHub Releases ' . $assetName . ' (automatico notturno)', $pdo, $config, null);
+            jb_audit($pdo, $config, null, 'app_nightly_update_applied', $current . ' -> ' . $manifest['version']);
+            jb_setting($pdo, $config, 'nightly_app_update_result', json_encode(['status'=>'applied','from'=>$current,'to'=>$manifest['version'],'at'=>date('Y-m-d H:i:s')]));
+        } finally { @unlink($flag); }
+    } catch (Throwable $e) {
+        @unlink($flag);
+        if ($pdo instanceof PDO && $config) {
+            jb_audit($pdo, $config, null, 'app_nightly_update_error', $e->getMessage());
+            try { jb_setting($pdo, $config, 'nightly_app_update_result', json_encode(['status'=>'error','error'=>mb_substr($e->getMessage(),0,500),'at'=>date('Y-m-d H:i:s')])); } catch (Throwable) {}
+        }
+    }
+}
+
 function jb_validate_relative_path(string $path): bool {
     if ($path === '' || str_contains($path, '\\') || str_contains($path, "\0")) return false;
     if ($path[0] === '/' || preg_match('/^[A-Za-z]:/', $path)) return false;
@@ -442,4 +496,5 @@ if ($jbNeedsBootstrap) {
     }
     if (!is_file(JISSHI_APP_FILE) || (($_GET['bootstrap'] ?? '') === '1')) { jb_installer_page(); exit; }
 }
+jb_nightly_auto_update();
 require JISSHI_APP_FILE;

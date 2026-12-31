@@ -8,7 +8,7 @@ declare(strict_types=1);
  * funzioni PHP modulari e CSS/JS/Bootstrap sono asset separati in public/.
  */
 
-const JISSHI_VERSION = '0.4.0';
+const JISSHI_VERSION = '0.4.1';
 if (!defined('JISSHI_ROOT')) define('JISSHI_ROOT', __DIR__ . '/..');
 if (!defined('CONFIG_FILE')) define('CONFIG_FILE', JISSHI_ROOT . '/jisshi-config.php');
 
@@ -955,12 +955,14 @@ function app_update_check(PDO $pdo,array $config,?int $actorId=null): array {
     return $status;
 }
 function app_update_schedule(PDO $pdo,array $config): void {
+    if(automation_settings($pdo,$config)['app_update_policy']==='off')return;
     $st=app_update_status($pdo,$config); $last=strtotime((string)($st['checked_at']??''))?:0;
     if($last>time()-86400)return;
     $exists=fetch_one($pdo,'SELECT id FROM '.table($config,'jobs').' WHERE type=? AND status IN ("pending","failed")',['app_update_check']);
     if(!$exists)execute_sql($pdo,'INSERT INTO '.table($config,'jobs').' (type,payload,run_at,status,created_at) VALUES (?,?,?,?,?)',['app_update_check',null,now(),'pending',now()]);
 }
 function app_update_banner(PDO $pdo,array $config): string {
+    if(automation_settings($pdo,$config)['app_update_policy']==='off')return '';
     $st=app_update_status($pdo,$config);
     if(empty($st['available'])||(!empty($st['snoozed_until'])&&strtotime((string)$st['snoozed_until'])>time()))return '';
     $date=!empty($st['published_at'])?date('d/m/Y',strtotime((string)$st['published_at'])):'—';
@@ -972,7 +974,8 @@ function app_update_banner(PDO $pdo,array $config): string {
       .'<form method="post">'.csrf_field().'<input type="hidden" name="action" value="snooze_app_update"><button class="btn secondary" type="submit">Ricorda più tardi</button></form></div></section>';
 }
 
-function process_jobs(PDO $pdo, array $config, int $limit = 20, int $budgetSeconds = 20): array {
+function process_jobs(PDO $pdo, array $config, int $limit = 20, int $budgetSeconds = 20, bool $viaCron = false): array {
+    try{nightly_automation($pdo,$config,$viaCron);}catch(Throwable){}
     try{reference_schedule_check($pdo,$config);app_update_schedule($pdo,$config);}catch(Throwable){}
     $started = microtime(true);
     $processed = 0;
@@ -984,7 +987,7 @@ function process_jobs(PDO $pdo, array $config, int $limit = 20, int $budgetSecon
         $lock->execute([date('Y-m-d H:i:s', time() + 120), $job['id'], now()]);
         if ($lock->rowCount() === 0) continue;
         try {
-            if(($job['type']??'')==='reference_check')reference_check_updates($pdo,$config,null,false); if(($job['type']??'')==='reference_process'){$payload=json_decode((string)($job['payload']??'{}'),true);$meta=reference_process_staging_chunk($pdo,$config,(string)($payload['code']??''),null,10000,8);if(($meta['phase']??'')!=='ready')execute_sql($pdo,'INSERT INTO '.table($config,'jobs').' (type,payload,run_at,status,created_at) VALUES (?,?,?,?,?)',['reference_process',json_encode(['code'=>$payload['code']]),now(),'pending',now()]);elseif(reference_update_mode($pdo,$config)==='auto')reference_apply_staged($pdo,$config,(string)$payload['code'],null);} if(($job['type']??'')==='app_update_check')app_update_check($pdo,$config,null); if(($job['type']??'')==='integration_delivery'){ $payload=json_decode((string)($job['payload']??'{}'),true); integration_process_delivery($pdo,$config,is_array($payload)?$payload:[]); }
+            if(($job['type']??'')==='reference_check')reference_check_updates($pdo,$config,null,false); if(($job['type']??'')==='reference_process'){$payload=json_decode((string)($job['payload']??'{}'),true);$meta=reference_process_loop($pdo,$config,(string)($payload['code']??''),null,12);if(($meta['phase']??'')==='ready'&&reference_update_mode($pdo,$config)==='auto')reference_apply_staged($pdo,$config,(string)$payload['code'],null);} if(($job['type']??'')==='reference_update_all')reference_update_all_loop($pdo,$config,null,12); if(($job['type']??'')==='app_update_check'){if(automation_settings($pdo,$config)['app_update_policy']!=='off')app_update_check($pdo,$config,null);} if(($job['type']??'')==='integration_delivery'){ $payload=json_decode((string)($job['payload']??'{}'),true); integration_process_delivery($pdo,$config,is_array($payload)?$payload:[]); }
             $done = $pdo->prepare('UPDATE ' . table($config, 'jobs') . ' SET status="done", locked_until=NULL, last_error=NULL WHERE id=?');
             $done->execute([$job['id']]);
             $processed++;
@@ -998,10 +1001,11 @@ function process_jobs(PDO $pdo, array $config, int $limit = 20, int $budgetSecon
 }
 
 function opportunistic_maintenance(PDO $pdo, array $config): void {
-    try{reference_schedule_check($pdo,$config);app_update_schedule($pdo,$config);foreach(glob(reference_staging_dir().'/*.meta.json')?:[] as $metaFile){$meta=json_decode((string)file_get_contents($metaFile),true);if(is_array($meta)&&($meta['phase']??'')==='processing')execute_sql($pdo,'INSERT INTO '.table($config,'jobs').' (type,payload,run_at,status,created_at) VALUES (?,?,?,?,?)',['reference_process',json_encode(['code'=>$meta['code']]),now(),'pending',now()]);}}catch(Throwable){}
+    $referenceActive=false;
+    try{reference_schedule_check($pdo,$config);app_update_schedule($pdo,$config);foreach(glob(reference_staging_dir().'/*.meta.json')?:[] as $metaFile){$meta=json_decode((string)file_get_contents($metaFile),true);if(is_array($meta)&&($meta['phase']??'')==='processing'){$referenceActive=true;reference_enqueue_process($pdo,$config,(string)$meta['code']);}}}catch(Throwable){}
     $last = setting($pdo, $config, 'last_maintenance');
-    if (!$last || strtotime($last) < time() - 300) {
-        try { process_jobs($pdo, $config, 10, 2); } catch (Throwable) {}
+    if (!$last || strtotime($last) < time() - ($referenceActive?15:300)) {
+        try { process_jobs($pdo, $config, 10, $referenceActive?5:2); } catch (Throwable) {}
     }
 }
 
@@ -1493,12 +1497,234 @@ function reference_cleanup_staging(): void {
     $dir=reference_staging_dir();
     foreach(glob($dir.'/*')?:[] as $file)if(is_file($file)&&filemtime($file)<time()-7*86400)@unlink($file);
 }
+function reference_meta(string $code): ?array {
+    $metaFile=reference_staging_dir().'/'.$code.'.meta.json';
+    if(!is_file($metaFile))return null;
+    $meta=json_decode((string)file_get_contents($metaFile),true);
+    return is_array($meta)?$meta:null;
+}
+function reference_save_meta(PDO $pdo,array $config,array $meta,string $state): void {
+    $meta['updated_at']=now();
+    file_put_contents(reference_staging_dir().'/'.$meta['code'].'.meta.json',json_encode($meta,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),LOCK_EX);
+    $status=reference_update_status($pdo,$config);
+    $status[$meta['code']]=array_merge($status[$meta['code']]??[],$meta,['state'=>$state,'last_checked_at'=>now()]);
+    save_reference_update_status($pdo,$config,$status);
+}
+function reference_enqueue_process(PDO $pdo,array $config,string $code): void {
+    $payload=json_encode(['code'=>$code]);
+    $existing=fetch_one($pdo,'SELECT id FROM '.table($config,'jobs').' WHERE type=\'reference_process\' AND payload=? AND status IN (\'pending\',\'failed\') LIMIT 1',[$payload]);
+    if(!$existing)execute_sql($pdo,'INSERT INTO '.table($config,'jobs').' (type,payload,run_at,status,created_at) VALUES (?,?,?,?,?)',['reference_process',$payload,now(),'pending',now()]);
+}
+function reference_progress_payload(array $meta): array {
+    $phase=(string)($meta['phase']??'');
+    $percent=$meta['progress_percent']??null;
+    return ['ok'=>true,'code'=>$meta['code']??null,'state'=>$phase==='ready'?'staged':$phase,'phase'=>$phase,
+        'processed_records'=>(int)($meta['processed_records']??0),'progress_percent'=>$percent===null?null:(float)$percent,
+        'elapsed_seconds'=>round((float)($meta['parse_seconds']??0),1),'updated_at'=>$meta['updated_at']??null,
+        'error'=>$meta['error']??null,'locked'=>!empty($meta['locked']),
+        'message'=>match($phase){'processing'=>'Elaborazione automatica in corso: nessun ulteriore click necessario.','paused'=>'Elaborazione in pausa.','error'=>'Elaborazione interrotta da un errore: è possibile riprovare.','ready'=>'Anteprima pronta.','cancelled'=>'Elaborazione annullata.',default=>'Stato aggiornamento disponibile.'}];
+}
 function reference_process_staging_chunk(PDO $pdo,array $config,string $code,?int $actorId=null,int $maxRecords=10000,float $budgetSeconds=8): array {
+    $meta=reference_meta($code);
+    if($meta&&in_array($meta['phase']??'',['ready','paused','error','cancelled'],true))return $meta;
+    $lockHandle=fopen(reference_staging_dir().'/'.$code.'.lock','c');
+    if($lockHandle===false||!flock($lockHandle,LOCK_EX|LOCK_NB)){
+        if($lockHandle!==false)fclose($lockHandle);
+        if($meta){$meta['locked']=true;return $meta;}
+        throw new ValidationException('Elaborazione già in corso in un altro processo.');
+    }
+    try{return reference_process_staging_chunk_locked($pdo,$config,$code,$actorId,$maxRecords,$budgetSeconds);}
+    finally{flock($lockHandle,LOCK_UN);fclose($lockHandle);}
+}
+function reference_process_loop(PDO $pdo,array $config,string $code,?int $actorId=null,float $budgetSeconds=18): array {
+    $budgetSeconds=max(1.0,min(25.0,$budgetSeconds));$deadline=microtime(true)+$budgetSeconds;$meta=reference_meta($code);
+    if(!$meta)throw new ValidationException('Nessun aggiornamento in elaborazione. Seleziona Aggiorna.');
+    while(($meta['phase']??'')==='processing'){
+        $remaining=$deadline-microtime(true);
+        if($remaining<=0.5)break;
+        $before=(int)($meta['processed_records']??0);
+        try{$meta=reference_process_staging_chunk($pdo,$config,$code,$actorId,10000,min(6.0,$remaining));}
+        catch(Throwable $e){
+            $meta=reference_meta($code)??$meta;$meta['phase']='error';$meta['error']=$e->getMessage();
+            reference_save_meta($pdo,$config,$meta,'error');
+            audit($pdo,$config,null,$actorId,'reference_update_error',$code);
+            return $meta;
+        }
+        if(!empty($meta['locked']))break;
+        if(($meta['phase']??'')==='processing'&&(int)($meta['processed_records']??0)<=$before&&(float)($meta['progress_percent']??0)<=0)break;
+    }
+    if(($meta['phase']??'')==='processing')reference_enqueue_process($pdo,$config,$code);
+    return $meta;
+}
+function reference_pause(PDO $pdo,array $config,string $code,?int $actorId=null): array {
+    $meta=reference_meta($code);if(!$meta)throw new ValidationException('Nessun aggiornamento in elaborazione.');
+    if(($meta['phase']??'')==='processing'){$meta['phase']='paused';reference_save_meta($pdo,$config,$meta,'paused');audit($pdo,$config,null,$actorId,'reference_update_paused',$code);}
+    return $meta;
+}
+function reference_cancel(PDO $pdo,array $config,string $code,?int $actorId=null): array {
+    $meta=reference_meta($code);if(!$meta)throw new ValidationException('Nessun aggiornamento da annullare.');
+    $dir=reference_staging_dir();$lockHandle=fopen($dir.'/'.$code.'.lock','c');
+    if($lockHandle!==false&&flock($lockHandle,LOCK_EX|LOCK_NB)){
+        foreach(['.source','.source.part','.entries.ndjson','.meta.json'] as $suffix)@unlink($dir.'/'.$code.$suffix);
+        flock($lockHandle,LOCK_UN);fclose($lockHandle);
+    }else{
+        if($lockHandle!==false)fclose($lockHandle);
+        $meta['cancel_requested']=true;reference_save_meta($pdo,$config,$meta,'processing');
+        return $meta+['cancel_pending'=>true];
+    }
+    $status=reference_update_status($pdo,$config);
+    $status[$code]=array_merge($status[$code]??[],['state'=>'cancelled','phase'=>'cancelled','error'=>null,'last_checked_at'=>now()]);
+    save_reference_update_status($pdo,$config,$status);
+    audit($pdo,$config,null,$actorId,'reference_update_cancelled',$code);
+    return ['code'=>$code,'phase'=>'cancelled'];
+}
+function reference_retry(PDO $pdo,array $config,string $code,?int $actorId=null): array {
+    $meta=reference_meta($code);
+    if(!$meta||!is_file(reference_staging_dir().'/'.$code.'.source'))return reference_stage_update($pdo,$config,$code,$actorId);
+    if(in_array($meta['phase']??'',['error','paused'],true)){$meta['phase']='processing';unset($meta['error'],$meta['cancel_requested']);reference_save_meta($pdo,$config,$meta,'processing');}
+    return reference_process_loop($pdo,$config,$code,$actorId,18);
+}
+
+function reference_update_all_state(PDO $pdo,array $config): array {
+    $d=json_decode((string)(setting($pdo,$config,'reference_update_all')??''),true);
+    return is_array($d)?$d:[];
+}
+function reference_update_all_save(PDO $pdo,array $config,array $state): array {
+    $state['updated_at']=now();
+    setting($pdo,$config,'reference_update_all',json_encode($state,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES));
+    return $state;
+}
+function reference_update_all_enqueue(PDO $pdo,array $config): void {
+    $existing=fetch_one($pdo,'SELECT id FROM '.table($config,'jobs').' WHERE type=\'reference_update_all\' AND status IN (\'pending\',\'failed\') LIMIT 1');
+    if(!$existing)execute_sql($pdo,'INSERT INTO '.table($config,'jobs').' (type,payload,run_at,status,created_at) VALUES (?,?,?,?,?)',['reference_update_all',null,now(),'pending',now()]);
+}
+function reference_update_all_start(PDO $pdo,array $config,?int $actorId=null,string $source='manual'): array {
+    $state=reference_update_all_state($pdo,$config);
+    if(($state['status']??'')==='running')return $state;
+    if(($state['status']??'')==='paused'&&!empty($state['queue'])){
+        $state['status']='running';$state=reference_update_all_save($pdo,$config,$state);
+        if(!empty($state['current'])){ $meta=reference_meta((string)$state['current']); if($meta&&in_array($meta['phase']??'',['paused','error'],true))reference_retry($pdo,$config,(string)$state['current'],$actorId); }
+        reference_update_all_enqueue($pdo,$config);
+        return reference_update_all_loop($pdo,$config,$actorId,18);
+    }
+    $state=['status'=>'running','source'=>$source,'queue'=>array_keys(reference_catalog_definitions()),'current'=>null,'results'=>[],'started_at'=>now(),'finished_at'=>null];
+    $state=reference_update_all_save($pdo,$config,$state);
+    audit($pdo,$config,null,$actorId,'reference_update_all_started',$source);
+    reference_update_all_enqueue($pdo,$config);
+    return reference_update_all_loop($pdo,$config,$actorId,18);
+}
+function reference_update_all_loop(PDO $pdo,array $config,?int $actorId=null,float $budgetSeconds=18): array {
+    $state=reference_update_all_state($pdo,$config);
+    if(($state['status']??'')!=='running')return $state;
+    $deadline=microtime(true)+max(1.0,min(25.0,$budgetSeconds));
+    while(($state['status']??'')==='running'){
+        if(empty($state['current'])){
+            $next=null;
+            foreach((array)($state['queue']??[]) as $code)if(!isset($state['results'][$code])){$next=$code;break;}
+            if($next===null){
+                $state['status']='done';$state['finished_at']=now();
+                $state=reference_update_all_save($pdo,$config,$state);
+                audit($pdo,$config,null,$actorId,'reference_update_all_done',json_encode(array_count_values(array_column((array)$state['results'],'status'))));
+                return $state;
+            }
+            $state['current']=$next;$state=reference_update_all_save($pdo,$config,$state);
+        }
+        $code=(string)$state['current'];$remaining=$deadline-microtime(true);
+        if($remaining<=0.5)break;
+        try{
+            $meta=reference_meta($code);
+            if($meta&&in_array($meta['phase']??'',['paused','error'],true))$meta=reference_retry($pdo,$config,$code,$actorId);
+            elseif($meta&&($meta['phase']??'')==='processing')$meta=reference_process_loop($pdo,$config,$code,$actorId,$remaining);
+            elseif($meta&&($meta['phase']??'')==='ready')$meta=$meta;
+            else $meta=reference_stage_update($pdo,$config,$code,$actorId);
+            if(($meta['phase']??'')==='processing'){ if(microtime(true)>=$deadline-0.5)break; else continue; }
+            if(($meta['phase']??'')==='paused'){$state['status']='paused';$state=reference_update_all_save($pdo,$config,$state);return $state;}
+            if(($meta['phase']??'')==='error')throw new ValidationException((string)($meta['error']??'Errore elaborazione.'));
+            if(($meta['phase']??'')==='ready'){
+                $diff=$meta['diff']??[];
+                $applied=reference_apply_staged($pdo,$config,$code,$actorId);
+                $state['results'][$code]=['status'=>'applied','version'=>$applied['version']??($meta['version']??null),'entries'=>(int)($diff['entries']??$applied['entries']??0),'new'=>(int)($diff['new']??0),'changed'=>(int)($diff['changed']??0),'removed'=>(int)($diff['removed']??0),'at'=>now()];
+            }else{
+                $state['results'][$code]=['status'=>'error','error'=>'Stato non atteso: '.($meta['phase']??''),'at'=>now()];
+            }
+        }catch(Throwable $e){
+            $msg=$e->getMessage();
+            $state['results'][$code]=str_contains($msg,'già aggiornato')
+                ?['status'=>'skipped','error'=>null,'note'=>'Invariato secondo metadati/ETag ufficiali','at'=>now()]
+                :['status'=>'error','error'=>$msg,'at'=>now()];
+        }
+        $state['current']=null;$state=reference_update_all_save($pdo,$config,$state);
+        if(microtime(true)>=$deadline-0.5)break;
+    }
+    if(($state['status']??'')==='running')reference_update_all_enqueue($pdo,$config);
+    return $state;
+}
+function reference_update_all_pause(PDO $pdo,array $config,?int $actorId=null): array {
+    $state=reference_update_all_state($pdo,$config);
+    if(($state['status']??'')==='running'){
+        if(!empty($state['current']))try{reference_pause($pdo,$config,(string)$state['current'],$actorId);}catch(Throwable){}
+        $state['status']='paused';$state=reference_update_all_save($pdo,$config,$state);
+        audit($pdo,$config,null,$actorId,'reference_update_all_paused','');
+    }
+    return $state;
+}
+function reference_update_all_cancel(PDO $pdo,array $config,?int $actorId=null): array {
+    $state=reference_update_all_state($pdo,$config);
+    if(in_array($state['status']??'',['running','paused'],true)){
+        if(!empty($state['current']))try{reference_cancel($pdo,$config,(string)$state['current'],$actorId);}catch(Throwable){}
+        $state['status']='cancelled';$state['current']=null;$state['finished_at']=now();
+        $state=reference_update_all_save($pdo,$config,$state);
+        audit($pdo,$config,null,$actorId,'reference_update_all_cancelled','');
+    }
+    return $state;
+}
+function reference_update_all_payload(array $state): array {
+    $total=max(1,count((array)($state['queue']??[])));$done=count((array)($state['results']??[]));
+    $current=null;$currentFraction=0.0;
+    if(!empty($state['current'])){
+        $current=(string)$state['current'];
+        $meta=reference_meta($current);
+        if($meta&&isset($meta['progress_percent'])&&$meta['progress_percent']!==null)$currentFraction=max(0.0,min(1.0,(float)$meta['progress_percent']/100));
+    }
+    $percent=round(min(100,(($done+$currentFraction)/$total)*100),1);
+    if(($state['status']??'')==='done')$percent=100.0;
+    return ['status'=>$state['status']??'idle','source'=>$state['source']??null,'current'=>$current,'done'=>$done,'total'=>$total,
+        'progress_percent'=>$percent,'results'=>$state['results']??[],'started_at'=>$state['started_at']??null,'finished_at'=>$state['finished_at']??null,'updated_at'=>$state['updated_at']??null];
+}
+function automation_settings(PDO $pdo,array $config): array {
+    return [
+        'nightly_enabled'=>setting($pdo,$config,'nightly_enabled')!=='0',
+        'nightly_start'=>preg_match('/^\d{2}:\d{2}$/',(string)setting($pdo,$config,'nightly_start'))?setting($pdo,$config,'nightly_start'):'02:00',
+        'nightly_end'=>preg_match('/^\d{2}:\d{2}$/',(string)setting($pdo,$config,'nightly_end'))?setting($pdo,$config,'nightly_end'):'05:00',
+        'app_update_policy'=>in_array(setting($pdo,$config,'app_update_policy'),['notify','auto','off'],true)?setting($pdo,$config,'app_update_policy'):'notify',
+        'cron_mode'=>setting($pdo,$config,'cron_mode')?:($config['cron_mode']??'none'),
+    ];
+}
+function in_nightly_window(array $auto,?int $ts=null): bool {
+    $now=date('H:i',$ts??time());$start=$auto['nightly_start'];$end=$auto['nightly_end'];
+    if($start===$end)return true;
+    return $start<$end?($now>=$start&&$now<$end):($now>=$start||$now<$end);
+}
+function nightly_automation(PDO $pdo,array $config,bool $viaCron): void {
+    $auto=automation_settings($pdo,$config);
+    if(!$viaCron||$auto['cron_mode']==='none'||!in_nightly_window($auto))return;
+    $today=date('Y-m-d');
+    if($auto['app_update_policy']!=='off'&&setting($pdo,$config,'nightly_app_check_date')!==$today){
+        setting($pdo,$config,'nightly_app_check_date',$today);
+        $exists=fetch_one($pdo,'SELECT id FROM '.table($config,'jobs').' WHERE type=\'app_update_check\' AND status IN (\'pending\',\'failed\') LIMIT 1');
+        if(!$exists)execute_sql($pdo,'INSERT INTO '.table($config,'jobs').' (type,payload,run_at,status,created_at) VALUES (?,?,?,?,?)',['app_update_check',null,now(),'pending',now()]);
+    }
+    if($auto['nightly_enabled']&&setting($pdo,$config,'nightly_reference_date')!==$today){
+        setting($pdo,$config,'nightly_reference_date',$today);
+        reference_update_all_start($pdo,$config,null,'nightly');
+    }
+}
+function reference_process_staging_chunk_locked(PDO $pdo,array $config,string $code,?int $actorId=null,int $maxRecords=10000,float $budgetSeconds=8): array {
     $definitions=reference_catalog_definitions();$definition=$definitions[$code]??null;if(!$definition)throw new ValidationException('Dataset di riferimento non riconosciuto.');
     $dir=reference_staging_dir();$metaFile=$dir.'/'.$code.'.meta.json';
     if(!is_file($metaFile))throw new ValidationException('Nessun aggiornamento in elaborazione. Seleziona Aggiorna.');
     $meta=json_decode((string)file_get_contents($metaFile),true);if(!is_array($meta))throw new ValidationException('Stato aggiornamento non valido. Seleziona Aggiorna per ripartire.');
-    if(($meta['phase']??'')==='ready')return $meta;
+    if(in_array($meta['phase']??'',['ready','paused','error','cancelled'],true))return $meta;
     $sourceFile=$dir.'/'.$code.'.source';$entriesFile=$dir.'/'.$code.'.entries.ndjson';
     if(!is_file($sourceFile))throw new ValidationException('Archivio temporaneo non disponibile. Seleziona Aggiorna per scaricarlo di nuovo.');
     $started=microtime(true);$count=(int)($meta['processed_records']??0);$offset=(int)($meta['source_offset']??0);$seen=[];
@@ -1513,11 +1739,20 @@ function reference_process_staging_chunk(PDO $pdo,array $config,string $code,?in
     }
     fclose($out);
     $meta['processed_records']=$count;$meta['source_offset']=$offset;$meta['parse_seconds']=round((float)($meta['parse_seconds']??0)+microtime(true)-$started,3);
+    $meta['started_at']=$meta['started_at']??now();$meta['updated_at']=now();
+    $meta['progress_percent']=!empty($meta['size'])&&$offset>0?min(99.0,round($offset/(int)$meta['size']*100,1)):null;
+    $current=reference_meta($code);
+    if(!empty($current['cancel_requested'])){
+        foreach(['.source','.source.part','.entries.ndjson','.meta.json'] as $suffix)@unlink($dir.'/'.$code.$suffix);
+        $status=reference_update_status($pdo,$config);$status[$code]=array_merge($status[$code]??[],['state'=>'cancelled','phase'=>'cancelled','error'=>null,'last_checked_at'=>now()]);save_reference_update_status($pdo,$config,$status);
+        return ['code'=>$code,'phase'=>'cancelled','processed_records'=>$count];
+    }
     if(!$complete){
-        $meta['phase']='processing';file_put_contents($metaFile,json_encode($meta,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),LOCK_EX);
-        $status=reference_update_status($pdo,$config);$status[$code]=array_merge($status[$code]??[],$meta,['state'=>'processing','last_checked_at'=>now()]);save_reference_update_status($pdo,$config,$status);
+        $meta['phase']=(($current['phase']??'')==='paused')?'paused':'processing';
+        reference_save_meta($pdo,$config,$meta,$meta['phase']);
         return $meta;
     }
+    $meta['progress_percent']=100.0;
     if($count<1)throw new ValidationException('Nessuna voce valida nello snapshot: verifica dataset, formato e schema.');
     $installed=reference_installed_source($pdo,$config,$code);$current=[];
     if($installed)foreach(fetch_all($pdo,'SELECT code,entry_hash,name,parent_code,level_code,school_type,municipality,municipality_code,province,region,address,postal_code,study_track,is_primary_site FROM '.table($config,'reference_entries').' WHERE source_id=?',[(int)$installed['id']]) as $row)$current[$row['code']]=$row['entry_hash']?:reference_entry_hash($row);
@@ -1527,8 +1762,7 @@ function reference_process_staging_chunk(PDO $pdo,array $config,string $code,?in
     $meta['phase']='ready';$meta['diff']=['installed_version'=>$installed['version']??null,'entries'=>$count,'new'=>$new,'changed'=>$changed,'unchanged'=>$unchanged,'removed'=>count(array_diff_key($current,$seen))];
     $meta['compact_size']=filesize($entriesFile);$meta['staged_at']=now();
     $meta['verification']='Formato '.$meta['chosen_format'].' scelto; download streaming'.(!empty($meta['compressed'])?' compresso':'').', origine HTTPS, licenza IODL 2.0, schema e checksum verificati. '.$meta['fallback_reason'];
-    file_put_contents($metaFile,json_encode($meta,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),LOCK_EX);
-    $status=reference_update_status($pdo,$config);$status[$code]=array_merge($status[$code]??[],$meta,['state'=>'staged','last_checked_at'=>now()]);save_reference_update_status($pdo,$config,$status);
+    reference_save_meta($pdo,$config,$meta,'staged');
     audit($pdo,$config,null,$actorId,'reference_update_staged',$code.':'.$meta['version'].':'.$meta['chosen_format'].':'.$count);
     return $meta;
 }
@@ -1538,8 +1772,8 @@ function reference_stage_update(PDO $pdo,array $config,string $code,?int $actorI
     $dir=reference_staging_dir();$metaFile=$dir.'/'.$code.'.meta.json';
     if(is_file($metaFile)){
         $existing=json_decode((string)file_get_contents($metaFile),true);
-        if(is_array($existing)&&($existing['phase']??'')==='processing')return reference_process_staging_chunk($pdo,$config,$code,$actorId);
-        if(is_array($existing)&&($existing['phase']??'')==='ready')return $existing;
+        if(is_array($existing)&&($existing['phase']??'')==='processing')return reference_process_loop($pdo,$config,$code,$actorId,18);
+        if(is_array($existing)&&in_array($existing['phase']??'',['ready','paused','error'],true))return $existing;
     }
     $candidates=reference_discover_candidates($definition);$errors=[];$status=reference_update_status($pdo,$config);$previous=$status[$code]??[];
     foreach($candidates as $candidate){
@@ -1551,8 +1785,10 @@ function reference_stage_update(PDO $pdo,array $config,string $code,?int $actorI
             $fallbackReason=$candidate['format']==='JSON'?'JSON ufficiale disponibile e preferito.':'Fallback '.$candidate['format'].' perché JSON non disponibile o non valido'.($errors?' ('.implode(' ',$errors).')':'.');
             $meta=array_merge($candidate,['code'=>$code,'name'=>$definition['name'],'purpose'=>$definition['purpose'],'catalog_url'=>$definition['catalog_url'],'preferred_format'=>'JSON','chosen_format'=>$candidate['format'],'fallback_reason'=>$fallbackReason,'checksum'=>$download['checksum'],'etag'=>$download['etag'],'last_modified'=>$download['last_modified'],'size'=>$download['size'],'transfer_size'=>$download['transfer_size'],'compressed'=>$download['compressed'],'resumed'=>$download['resumed'],'download_seconds'=>$download['seconds'],'phase'=>'processing','processed_records'=>0,'source_offset'=>0,'parse_seconds'=>0]);
             @unlink($dir.'/'.$code.'.entries.ndjson');
+            $meta['started_at']=now();$meta['updated_at']=now();$meta['progress_percent']=0.0;
             file_put_contents($metaFile,json_encode($meta,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),LOCK_EX);
-            return reference_process_staging_chunk($pdo,$config,$code,$actorId);
+            $first=reference_process_staging_chunk($pdo,$config,$code,$actorId);
+            return ($first['phase']??'')==='processing'?reference_process_loop($pdo,$config,$code,$actorId,18):$first;
         }catch(Throwable $e){$errors[]=$candidate['format'].': '.$e->getMessage();@unlink($dir.'/'.$code.'.source');@unlink($metaFile);}
     }
     throw new ValidationException('Aggiornamento '.$definition['name'].' non riuscito. '.implode(' ',$errors).' Nessun dato è stato applicato.');
@@ -1562,7 +1798,7 @@ function reference_apply_staged(PDO $pdo,array $config,string $code,?int $actorI
     $definition=$definitions[$code];$dir=reference_staging_dir();$metaFile=$dir.'/'.$code.'.meta.json';$entriesFile=$dir.'/'.$code.'.entries.ndjson';
     if(!is_file($metaFile)||!is_file($entriesFile))throw new ValidationException('Nessun aggiornamento preparato. Seleziona Aggiorna.');
     $meta=json_decode((string)file_get_contents($metaFile),true);
-    if(!is_array($meta)||($meta['phase']??'')!=='ready')throw new ValidationException('Elaborazione non completata. Seleziona Continua elaborazione.');
+    if(!is_array($meta)||($meta['phase']??'')!=='ready')throw new ValidationException('Elaborazione non completata: attendi il completamento automatico oppure usa Pausa, Annulla o Riprova.');
     $installed=reference_installed_source($pdo,$config,$code);$current=[];
     if($installed)foreach(fetch_all($pdo,'SELECT code,entry_hash FROM '.table($config,'reference_entries').' WHERE source_id=?',[(int)$installed['id']]) as $row)$current[$row['code']]=$row['entry_hash'];
     $pdo->beginTransaction();
@@ -1613,7 +1849,7 @@ function reference_check_updates(PDO $pdo,array $config,?int $actorId=null,bool 
             $status[$code]=array_merge($status[$code]??[],$latest,['name'=>$definition['name'],'purpose'=>$definition['purpose'],'catalog_url'=>$definition['catalog_url'],'installed_version'=>$installed['version']??null,'installed_data_date'=>$installed['data_date']??null,'state'=>$isAvailable?'available':'current','last_checked_at'=>now(),'verification'=>'Catalogo ufficiale e licenza IODL 2.0 verificati; JSON preferito, fallback CSV/XML se JSON assente o non valido']);
             if($isAvailable)$available++;
             save_reference_update_status($pdo,$config,$status);
-            if($isAvailable && ($mode==='auto'||$applyAuto)){$meta=reference_stage_update($pdo,$config,$code,$actorId);if(($meta['phase']??'')==='ready'){reference_apply_staged($pdo,$config,$code,$actorId);$applied++;}else execute_sql($pdo,'INSERT INTO '.table($config,'jobs').' (type,payload,run_at,status,created_at) VALUES (?,?,?,?,?)',['reference_process',json_encode(['code'=>$code]),now(),'pending',now()]);$status=reference_update_status($pdo,$config);}
+            if($isAvailable && ($mode==='auto'||$applyAuto)){$meta=reference_stage_update($pdo,$config,$code,$actorId);if(($meta['phase']??'')==='ready'){reference_apply_staged($pdo,$config,$code,$actorId);$applied++;}else reference_enqueue_process($pdo,$config,$code);$status=reference_update_status($pdo,$config);}
         }catch(Throwable $e){$errors[$code]=$e->getMessage();$status[$code]=array_merge($status[$code]??[],['state'=>'error','error'=>$e->getMessage(),'last_checked_at'=>now()]);save_reference_update_status($pdo,$config,$status);}
     }
     setting($pdo,$config,'reference_last_check',now());
@@ -2349,6 +2585,127 @@ function security_page(PDO $pdo,array $config,array $user,array $context): strin
 
 
 
+function reference_record_filters(array $src): array {
+    $f=[
+        'q'=>trim((string)($src['ref_q']??'')),'source_id'=>(int)($src['ref_source_id']??0),
+        'entry_type'=>in_array($src['ref_entry_type']??'',['school','study_track','subject','competition_class','municipality','province','region'],true)?$src['ref_entry_type']:'',
+        'level_code'=>in_array($src['ref_level_code']??'',['infanzia','primaria','secondaria_1','secondaria_2','cpia','iefp','afam'],true)?$src['ref_level_code']:'',
+        'school_type'=>in_array($src['ref_school_type']??'',['statale','paritaria','privata'],true)?$src['ref_school_type']:'',
+        'region'=>trim((string)($src['ref_region']??'')),'province'=>trim((string)($src['ref_province']??'')),
+        'study_track'=>trim((string)($src['ref_study_track']??'')),'primary'=>!empty($src['ref_primary'])?1:0,
+        'page'=>max(1,(int)($src['ref_page']??1)),
+    ];
+    $where=['e.status=\'active\''];$params=[];
+    if($f['source_id']>0){$where[]='e.source_id=?';$params[]=$f['source_id'];}
+    else $where[]='s.status=\'active\'';
+    if($f['entry_type']!==''){$where[]='e.entry_type=?';$params[]=$f['entry_type'];}
+    if($f['level_code']!==''){$where[]='e.level_code=?';$params[]=$f['level_code'];}
+    if($f['school_type']!==''){$where[]='e.school_type=?';$params[]=$f['school_type'];}
+    if($f['region']!==''){$where[]='e.region LIKE ?';$params[]='%'.$f['region'].'%';}
+    if($f['province']!==''){$where[]='e.province LIKE ?';$params[]='%'.$f['province'].'%';}
+    if($f['study_track']!==''){$where[]='e.study_track LIKE ?';$params[]='%'.$f['study_track'].'%';}
+    if($f['primary'])$where[]='e.is_primary_site=1';
+    if($f['q']!==''){$where[]='(e.code LIKE ? OR e.search_name LIKE ?)';$params[]='%'.strtoupper($f['q']).'%';$params[]='%'.normalize_search($f['q']).'%';}
+    return [$where,$params,$f];
+}
+function reference_browser_html(PDO $pdo,array $config): string {
+    $tab=(string)($_GET['ref_tab']??'datasets');if(!in_array($tab,['datasets','records','history'],true))$tab='datasets';
+    $html='<nav class="subnav" aria-label="Consultazione riferimenti">'
+        .'<a href="?page=platform&view=references&ref_tab=datasets"'.($tab==='datasets'?' class="active" aria-current="page"':'').'>Dataset e importazioni</a>'
+        .'<a href="?page=platform&view=references&ref_tab=records"'.($tab==='records'?' class="active" aria-current="page"':'').'>Record normalizzati</a>'
+        .'<a href="?page=platform&view=references&ref_tab=history"'.($tab==='history'?' class="active" aria-current="page"':'').'>Storico e rollback</a></nav>';
+    if($tab==='records'){
+        [$where,$params,$f]=reference_record_filters($_GET);
+        $from=' FROM '.table($config,'reference_entries').' e JOIN '.table($config,'reference_sources').' s ON s.id=e.source_id WHERE '.implode(' AND ',$where);
+        $total=(int)(fetch_one($pdo,'SELECT COUNT(*) c'.$from,$params)['c']??0);
+        $perPage=25;$pages=max(1,(int)ceil($total/$perPage));$page=min($f['page'],$pages);$offset=($page-1)*$perPage;
+        $rows=fetch_all($pdo,'SELECT e.*,s.code source_code,s.version source_version,s.status source_status'.$from.' ORDER BY e.code,e.name LIMIT '.$perPage.' OFFSET '.$offset,$params);
+        $sources=fetch_all($pdo,'SELECT id,code,version,status FROM '.table($config,'reference_sources').' ORDER BY created_at DESC LIMIT 100');
+        $sourceOptions='<option value="0">Fonti attive</option>';
+        foreach($sources as $src)$sourceOptions.='<option value="'.(int)$src['id'].'"'.($f['source_id']===(int)$src['id']?' selected':'').'>'.h($src['code'].' '.$src['version'].' · '.$src['status']).'</option>';
+        $levelOptions='<option value="">Tutti gli ordini</option>';
+        foreach(['infanzia'=>'Infanzia','primaria'=>'Primaria','secondaria_1'=>'Secondaria I grado','secondaria_2'=>'Secondaria II grado','cpia'=>'CPIA','iefp'=>'IeFP','afam'=>'AFAM'] as $k=>$v)$levelOptions.='<option value="'.$k.'"'.($f['level_code']===$k?' selected':'').'>'.$v.'</option>';
+        $typeOptions='<option value="">Tutte le tipologie</option>';
+        foreach(['statale'=>'Statale','paritaria'=>'Paritaria','privata'=>'Privata'] as $k=>$v)$typeOptions.='<option value="'.$k.'"'.($f['school_type']===$k?' selected':'').'>'.$v.'</option>';
+        $entryOptions='<option value="">Tutti i record</option>';
+        foreach(['school'=>'Istituzioni/plessi','study_track'=>'Indirizzi/opzioni','subject'=>'Materie','competition_class'=>'Classi di concorso','municipality'=>'Comuni','province'=>'Province','region'=>'Regioni'] as $k=>$v)$entryOptions.='<option value="'.$k.'"'.($f['entry_type']===$k?' selected':'').'>'.$v.'</option>';
+        $html.='<h3>Record normalizzati</h3><p class="muted">Consultazione in sola lettura delle tabelle di riferimento. Nessun dato personale è presente in questi record.</p>'
+            .'<form method="get"><input type="hidden" name="page" value="platform"><input type="hidden" name="view" value="references"><input type="hidden" name="ref_tab" value="records"><div class="form">'
+            .'<label>Cerca codice meccanografico o denominazione<input name="ref_q" value="'.h($f['q']).'"></label>'
+            .'<label>Fonte / versione<select name="ref_source_id">'.$sourceOptions.'</select></label>'
+            .'<label>Tipo record<select name="ref_entry_type">'.$entryOptions.'</select></label>'
+            .'<label>Ordine<select name="ref_level_code">'.$levelOptions.'</select></label>'
+            .'<label>Tipologia scuola<select name="ref_school_type">'.$typeOptions.'</select></label>'
+            .'<label>Regione<input name="ref_region" value="'.h($f['region']).'"></label>'
+            .'<label>Provincia<input name="ref_province" value="'.h($f['province']).'"></label>'
+            .'<label>Indirizzo / opzione<input name="ref_study_track" value="'.h($f['study_track']).'"></label>'
+            .'<label class="checkbox"><input type="checkbox" name="ref_primary" value="1"'.($f['primary']?' checked':'').'> Solo sedi principali</label>'
+            .'</div><div class="actions"><a class="btn ghost" href="?page=platform&view=references&ref_tab=records">Azzera filtri</a><button class="btn primary">Cerca</button></div></form>';
+        $exportFields='';
+        foreach(['ref_q','ref_source_id','ref_entry_type','ref_level_code','ref_school_type','ref_region','ref_province','ref_study_track','ref_primary'] as $k)$exportFields.='<input type="hidden" name="'.$k.'" value="'.h((string)($_GET[$k]??'')).'">';
+        $html.='<form method="post" action="?route=reference_export" class="inline-form mt-3">'.csrf_field().$exportFields.'<button class="btn secondary">Export CSV controllato (max 5.000 record, senza dati personali)</button></form>'
+            .'<p class="muted mt-3">'.$total.' record · pagina '.$page.' di '.$pages.'</p>'
+            .'<div class="table-wrap"><table><thead><tr><th>Codice</th><th>Denominazione</th><th>Ordine / indirizzo</th><th>Comune</th><th>Istituto principale</th><th>Fonte</th><th>Dettaglio</th></tr></thead><tbody>';
+        foreach($rows as $r){
+            $html.='<tr><td><code>'.h($r['code']).'</code>'.((int)$r['is_primary_site']?' <span class="badge">Sede principale</span>':'').'</td><td><strong>'.h($r['name']).'</strong><br><span class="muted">'.h(trim(($r['entry_type']??'').' · '.($r['school_type']??''))).'</span></td>'
+                .'<td>'.h(trim(($r['level_code']??'').' · '.($r['study_track']??''),' ·')).'</td><td>'.h(trim(($r['municipality']??'').' '.($r['province']??'').' '.($r['region']??''))).'</td>'
+                .'<td>'.h($r['parent_code']?:'—').'</td><td>'.h($r['source_code'].' '.$r['source_version']).'</td>'
+                .'<td><a class="btn secondary" href="?page=platform&view=references&ref_tab=records&entry_id='.(int)$r['id'].'">Apri</a></td></tr>';
+        }
+        if(!$rows)$html.='<tr><td colspan="7">Nessun record corrisponde ai filtri.</td></tr>';
+        $html.='</tbody></table></div>';
+        $query=$_GET;unset($query['entry_id']);
+        $html.='<nav class="pagination" aria-label="Pagine record">';
+        if($page>1){$query['ref_page']=$page-1;$html.='<a class="btn secondary" href="?'.h(http_build_query($query)).'">Precedente</a>';}
+        if($page<$pages){$query['ref_page']=$page+1;$html.='<a class="btn secondary" href="?'.h(http_build_query($query)).'">Successiva</a>';}
+        $html.='</nav>';
+        $entryId=(int)($_GET['entry_id']??0);
+        if($entryId>0){
+            $entry=fetch_one($pdo,'SELECT e.*,s.code source_code,s.name source_name,s.version source_version,s.data_date,s.license,s.checksum,s.source_url,s.format,s.status source_status FROM '.table($config,'reference_entries').' e JOIN '.table($config,'reference_sources').' s ON s.id=e.source_id WHERE e.id=?',[$entryId]);
+            if($entry){
+                $parent=!empty($entry['parent_code'])?fetch_one($pdo,'SELECT id,code,name FROM '.table($config,'reference_entries').' WHERE source_id=? AND code=? LIMIT 1',[(int)$entry['source_id'],$entry['parent_code']]):null;
+                $children=fetch_all($pdo,'SELECT id,code,name,level_code,municipality FROM '.table($config,'reference_entries').' WHERE source_id=? AND parent_code=? ORDER BY code LIMIT 100',[(int)$entry['source_id'],$entry['code']]);
+                $versions=fetch_all($pdo,'SELECT e.id,s.code source_code,s.version,s.status,s.created_at FROM '.table($config,'reference_entries').' e JOIN '.table($config,'reference_sources').' s ON s.id=e.source_id WHERE e.entry_type=? AND e.code=? ORDER BY s.created_at DESC LIMIT 20',[$entry['entry_type'],$entry['code']]);
+                $meta=json_decode((string)($entry['metadata']??''),true);$metaHtml='';
+                if(is_array($meta))foreach(array_intersect_key($meta,array_flip(['annoscolastico','areageografica','descrizionecaratteristicascuola','descrizionetipologiagradoistruzionescuola','indicazionesededirettivo','indicazionesedeomnicomprensivo','sedescolastica'])) as $k=>$v)$metaHtml.='<li><strong>'.h($k).':</strong> '.h((string)$v).'</li>';
+                $html.='<article class="card panel mt-4"><h3>'.h($entry['name']).'</h3><p><code>'.h($entry['code']).'</code> · '.h($entry['entry_type']).' · '.h($entry['school_type']?:'tipologia non indicata').'</p><dl class="detail-list">'
+                    .'<dt>Ordine / indirizzo</dt><dd>'.h(trim(($entry['level_code']??'').' · '.($entry['study_track']??''),' ·')?:'—').'</dd>'
+                    .'<dt>Sede</dt><dd>'.h(trim(($entry['address']??'').' '.($entry['postal_code']??'').' '.($entry['municipality']??'').' '.($entry['province']??'').' '.($entry['region']??''))?:'—').'</dd>'
+                    .'<dt>Codice comune</dt><dd>'.h($entry['municipality_code']?:'—').'</dd>'
+                    .'<dt>Sede principale</dt><dd>'.((int)$entry['is_primary_site']?'Sì':'No').'</dd>'
+                    .'<dt>Istituto principale</dt><dd>'.($parent?'<a href="?page=platform&view=references&ref_tab=records&entry_id='.(int)$parent['id'].'">'.h($parent['code'].' · '.$parent['name']).'</a>':h($entry['parent_code']?:'—')).'</dd>'
+                    .'<dt>Provenienza</dt><dd>'.h($entry['source_name'].' · '.$entry['source_code'].' '.$entry['source_version'].' · '.($entry['data_date']?:'data non indicata').' · formato '.($entry['format']?:'non indicato')).'</dd>'
+                    .'<dt>Licenza / checksum</dt><dd>'.h($entry['license']?:'—').' · <code>'.h($entry['checksum']).'</code></dd>'
+                    .'<dt>Hash record</dt><dd><code>'.h($entry['entry_hash']?:'—').'</code></dd></dl>'
+                    .($metaHtml?'<h4>Metadati ufficiali</h4><ul>'.$metaHtml.'</ul>':'');
+                if($children){$html.='<h4>Plessi / record collegati ('.count($children).')</h4><ul>';foreach($children as $c)$html.='<li><a href="?page=platform&view=references&ref_tab=records&entry_id='.(int)$c['id'].'"><code>'.h($c['code']).'</code> '.h($c['name']).'</a> <span class="muted">'.h(trim(($c['level_code']??'').' · '.($c['municipality']??''),' ·')).'</span></li>';$html.='</ul>';}
+                if($versions){$html.='<h4>Versioni del record</h4><ul>';foreach($versions as $v)$html.='<li><a href="?page=platform&view=references&ref_tab=records&entry_id='.(int)$v['id'].'">'.h($v['source_code'].' '.$v['version'].' · '.$v['status'].' · '.$v['created_at']).'</a></li>';$html.='</ul>';}
+                $html.='</article>';
+            }
+        }
+    }
+    if($tab==='history'){
+        $sources=fetch_all($pdo,'SELECT s.*,COUNT(e.id) entries FROM '.table($config,'reference_sources').' s LEFT JOIN '.table($config,'reference_entries').' e ON e.source_id=s.id GROUP BY s.id ORDER BY s.created_at DESC LIMIT 100');
+        $html.='<h3>Storico importazioni e versioni</h3><div class="table-wrap"><table><thead><tr><th>Dataset</th><th>Versione / data</th><th>Stato</th><th>Record</th><th>Provenienza e licenza</th><th>Checksum</th><th>Importata</th><th>Azione</th></tr></thead><tbody>';
+        foreach($sources as $src){
+            $html.='<tr><td><strong>'.h($src['name']).'</strong><br><span class="muted">'.h($src['code']).'</span></td><td>'.h($src['version'].' · '.($src['data_date']?:'data non indicata')).'</td><td><span class="badge">'.h($src['status']).'</span></td><td>'.(int)$src['entries'].'</td>'
+                .'<td>'.h(($src['format']?:'formato non indicato').' · '.($src['license']?:'licenza non indicata')).($src['source_url']?'<br><a href="'.h($src['source_url']).'" rel="noopener noreferrer">Origine ufficiale</a>':'').'</td>'
+                .'<td><code title="'.h($src['checksum']).'">'.h(substr($src['checksum'],0,16)).'…</code></td><td>'.h($src['created_at']).'</td><td>'
+                .'<a class="btn secondary" href="?page=platform&view=references&ref_tab=records&ref_source_id='.(int)$src['id'].'">Record</a>';
+            if($src['status']==='archived')$html.=' <form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="rollback_reference"><input type="hidden" name="dataset_code" value="'.h($src['code']).'"><button class="btn ghost">Rollback a questa linea</button></form>';
+            $html.='</td></tr>';
+        }
+        if(!$sources)$html.='<tr><td colspan="8">Nessuna importazione registrata.</td></tr>';
+        $html.='</tbody></table></div>';
+        $events=fetch_all($pdo,'SELECT action,details,created_at FROM '.table($config,'audit').' WHERE action LIKE \'reference_%\' ORDER BY created_at DESC LIMIT 50');
+        $html.='<h3>Eventi importazione</h3><div class="table-wrap"><table><thead><tr><th>Quando</th><th>Evento</th><th>Dettagli</th></tr></thead><tbody>';
+        foreach($events as $e)$html.='<tr><td>'.h($e['created_at']).'</td><td>'.h($e['action']).'</td><td>'.h($e['details']).'</td></tr>';
+        if(!$events)$html.='<tr><td colspan="3">Nessun evento registrato.</td></tr>';
+        $html.='</tbody></table></div>';
+    }
+    return $html;
+}
+
 function platform_page(PDO $pdo, array $config, array $user): string {
     require_superadmin($pdo,$config,$user);
     $platformView=(string)($_GET['view']??'overview'); if(!in_array($platformView,['overview','schools','references','demo','integrations','system'],true))$platformView='overview';
@@ -2438,15 +2795,31 @@ function platform_page(PDO $pdo, array $config, array $user): string {
 
     $referenceSources=fetch_all($pdo,'SELECT s.*,COUNT(e.id) entries FROM '.table($config,'reference_sources').' s LEFT JOIN '.table($config,'reference_entries').' e ON e.source_id=s.id GROUP BY s.id ORDER BY s.created_at DESC LIMIT 20');
     $referenceMode=reference_update_mode($pdo,$config);$referenceStatus=reference_update_status($pdo,$config);$referenceLastCheck=setting($pdo,$config,'reference_last_check');
-    $body.='<section class="section" id="references" data-area="references"><h2>Riferimenti ministeriali</h2><p class="muted">Dataset ufficiali già precompilati dal Portale unico dei dati della scuola. Il superadmin deve solo selezionare <strong>Aggiorna</strong>: origine, licenza, formato, schema e checksum vengono verificati prima dell’applicazione. Nessun dato personale viene inviato e l’applicazione resta utilizzabile senza aggiornamento.</p>';
+    $body.='<section class="section" id="references" data-area="references"><h2>Riferimenti ministeriali</h2><p class="muted">Dataset ufficiali già precompilati dal Portale unico dei dati della scuola. Con <strong>Aggiorna</strong> o <strong>Aggiorna tutto</strong> l’elaborazione a blocchi prosegue automaticamente fino a completamento, pausa, annullamento o errore: nessun click di continuazione è necessario. Origine, licenza, formato, schema e checksum vengono verificati prima dell’applicazione. Nessun dato personale viene inviato.</p>';
+    $body.=reference_browser_html($pdo,$config);
+    $updateAll=reference_update_all_state($pdo,$config);$updateAllPayload=reference_update_all_payload($updateAll);
+    if(in_array($updateAll['status']??'',['running','paused'],true)||!empty($updateAll['results'])){
+        $body.='<div class="alert info" data-reference-update-all data-csrf="'.h(csrf_token()).'"><strong>Aggiornamento completo fonti</strong> · stato: <span data-update-all-status>'.h($updateAll['status']??'').'</span>'
+            .'<div class="progress-track" role="progressbar" aria-label="Avanzamento aggiornamento completo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'.h((string)$updateAllPayload['progress_percent']).'"><span data-update-all-bar style="width:'.h((string)$updateAllPayload['progress_percent']).'%"></span></div>'
+            .'<span data-update-all-text>'.h($updateAllPayload['done'].'/'.$updateAllPayload['total'].' dataset · '.$updateAllPayload['progress_percent'].'%'.($updateAllPayload['current']?' · in corso: '.$updateAllPayload['current']:'' )).'</span>';
+        foreach((array)($updateAll['results']??[]) as $rc=>$rr){
+            $body.='<br><span class="muted">'.h($rc).': '.h($rr['status']).(!empty($rr['version'])?' '.h($rr['version']):'').(isset($rr['entries'])?' · '.(int)$rr['entries'].' record · +'.(int)($rr['new']??0).' nuovi · '.(int)($rr['changed']??0).' modificati · '.(int)($rr['removed']??0).' rimossi':'').(!empty($rr['note'])?' · '.h($rr['note']):'').(!empty($rr['error'])?' · '.h($rr['error']):'').'</span>';
+            if(($rr['status']??'')==='applied')$body.=' <form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="rollback_reference"><input type="hidden" name="dataset_code" value="'.h($rc).'"><button class="btn ghost">Rollback</button></form>';
+        }
+        $body.='<div class="action-row mt-3">';
+        if(($updateAll['status']??'')==='running')$body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="pause_all_references"><button class="btn secondary">Pausa globale</button></form><form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="cancel_all_references"><button class="btn danger">Annulla globale</button></form>';
+        if(($updateAll['status']??'')==='paused')$body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="update_all_references"><button class="btn primary">Riprendi aggiornamento completo</button></form><form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="cancel_all_references"><button class="btn danger">Annulla globale</button></form>';
+        $body.='</div></div>';
+        if(($updateAll['status']??'')==='running')$body.='<noscript><meta http-equiv="refresh" content="5"></noscript>';
+    }
     $availableReferences=array_filter($referenceStatus,fn($row)=>($row['state']??'')==='available');
     if($availableReferences)$body.='<div class="alert info"><strong>Aggiornamento disponibile</strong> per '.count($availableReferences).' dataset ministeriali. Controlla versioni ed esiti nella tabella, poi seleziona Aggiorna.</div>';
     $body.='<form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="set_reference_update_mode"><label>Aggiornamento periodico<select name="reference_update_mode"><option value="notify"'.($referenceMode==='notify'?' selected':'').'>Solo avviso</option><option value="auto"'.($referenceMode==='auto'?' selected':'').'>Automatico controllato</option><option value="off"'.($referenceMode==='off'?' selected':'').'>Disattivato</option></select><span class="field-help">Controllo settimanale tramite cron hosting, cron-job.org, manutenzione manuale o visite alla piattaforma.</span></label>'
-        .'<div><strong>Ultimo controllo</strong><br>'.h($referenceLastCheck?:'Mai eseguito').'<br><span class="muted">Modalità: '.h(['notify'=>'solo avviso','auto'=>'automatico','off'=>'disattivato'][$referenceMode]).'</span></div></div><div class="actions"><button class="btn secondary" name="action" value="check_reference_updates">Controlla ora</button><button class="btn primary">Salva modalità</button></div></form>';
+        .'<div><strong>Ultimo controllo</strong><br>'.h($referenceLastCheck?:'Mai eseguito').'<br><span class="muted">Modalità: '.h(['notify'=>'solo avviso','auto'=>'automatico','off'=>'disattivato'][$referenceMode]).'</span></div></div><div class="actions"><button class="btn secondary" name="action" value="check_reference_updates">Controlla ora</button><button class="btn secondary" name="action" value="update_all_references">Aggiorna tutto</button><button class="btn primary">Salva modalità</button></div></form>';
     $body.='<div class="table-wrap"><table><thead><tr><th scope="col">Elemento da aggiornare</th><th scope="col">Origine e scopo</th><th scope="col">Versione attuale</th><th scope="col">Versione disponibile</th><th scope="col">Verifica</th><th scope="col">Azione</th></tr></thead><tbody>';
     foreach(reference_catalog_definitions() as $code=>$definition){
         $installed=reference_installed_source($pdo,$config,$code);$state=$referenceStatus[$code]??[];
-        $stateLabel=['available'=>'Aggiornamento disponibile','staged'=>'Preparato: anteprima pronta','processing'=>'Elaborazione in blocchi in corso','current'=>'Aggiornato','rolled_back'=>'Rollback applicato','error'=>'Errore controllo'][$state['state']??'']??($installed?'Installato':'Non installato');
+        $stateLabel=['available'=>'Aggiornamento disponibile','staged'=>'Preparato: anteprima pronta','processing'=>'Elaborazione automatica in corso','paused'=>'Elaborazione in pausa','cancelled'=>'Elaborazione annullata','current'=>'Aggiornato','rolled_back'=>'Rollback applicato','error'=>'Errore elaborazione'][$state['state']??'']??($installed?'Installato':'Non installato');
         $diff=$state['diff']??null;
         $body.='<tr><td><strong>'.h($definition['name']).'</strong><br><span class="muted">'.h($code).' · JSON preferito · fallback CSV/XML · IODL 2.0</span></td>'
             .'<td>Portale unico dei dati della scuola<br><span class="muted">'.h($definition['purpose']).'</span><br><a href="'.h($definition['catalog_url']).'" rel="noopener noreferrer">Catalogo ufficiale</a></td>'
@@ -2455,9 +2828,18 @@ function platform_page(PDO $pdo, array $config, array $user): string {
             .'<td>'.h($state['verification']??'JSON ufficiale preferito; fallback CSV/XML solo se JSON assente o non valido. Origine HTTPS, licenza, schema e SHA-256 verificati durante Aggiorna')
             .($diff?'<br><span class="muted">Anteprima: '.(int)$diff['entries'].' voci · '.(int)$diff['new'].' nuove · '.(int)$diff['changed'].' modificate · '.(int)$diff['removed'].' rimosse</span>':'')
             .(!empty($state['checksum'])?'<br><code>SHA-256 '.h(substr($state['checksum'],0,16)).'…</code>':'').(!empty($state['chosen_format'])?'<br><span class="muted">Formato scelto: '.h($state['chosen_format']).' · '.h($state['fallback_reason']??'').(!empty($state['processed_records'])?' · '.(int)$state['processed_records'].' record elaborati':'').(!empty($state['download_seconds'])?' · download '.h((string)$state['download_seconds']).' s':'').(!empty($state['parse_seconds'])?' · parsing '.h((string)$state['parse_seconds']).' s':'').'</span>':'')
-            .(!empty($state['error'])?'<br><span class="muted">'.h($state['error']).'</span>':'').'</td><td><div class="action-row">'
-            .'<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="update_reference"><input type="hidden" name="dataset_code" value="'.h($code).'"><button class="btn primary">Aggiorna</button></form>';
-        if(($state['state']??'')==='processing')$body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="update_reference"><input type="hidden" name="dataset_code" value="'.h($code).'"><button class="btn secondary">Continua elaborazione</button></form>';
+            .(!empty($state['error'])?'<br><span class="muted">'.h($state['error']).'</span>':'');
+        if(in_array($state['state']??'',['processing','paused','error'],true)){
+            $pct=$state['progress_percent']??null;
+            $body.='<div data-reference-progress="'.h($code).'" data-csrf="'.h(csrf_token()).'"><div class="progress-track" role="progressbar" aria-label="Avanzamento '.h($code).'" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'.h($pct===null?'0':(string)$pct).'"><span data-progress-bar style="width:'.h($pct===null?'5':(string)$pct).'%"></span></div>'
+                .'<span class="muted" data-progress-text>'.h(($pct===null?'Avanzamento in corso':number_format((float)$pct,1,',','.').'%').' · '.(int)($state['processed_records']??0).' record · '.number_format((float)($state['parse_seconds']??0),1,',','.').' s'.(($state['state']??'')==='processing'?' · automatico, nessun click necessario':'')).'</span></div>';
+            if(($state['state']??'')==='processing')$body.='<noscript><meta http-equiv="refresh" content="5"></noscript>';
+        }
+        $body.='</td><td><div class="action-row">';
+        if(!in_array($state['state']??'',['processing','paused'],true))$body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="update_reference"><input type="hidden" name="dataset_code" value="'.h($code).'"><button class="btn primary">Aggiorna</button></form>';
+        if(($state['state']??'')==='processing')$body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="pause_reference"><input type="hidden" name="dataset_code" value="'.h($code).'"><button class="btn secondary">Pausa</button></form><form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="cancel_reference"><input type="hidden" name="dataset_code" value="'.h($code).'"><button class="btn danger">Annulla</button></form>';
+        if(($state['state']??'')==='paused')$body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="retry_reference"><input type="hidden" name="dataset_code" value="'.h($code).'"><button class="btn primary">Riprendi</button></form><form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="cancel_reference"><input type="hidden" name="dataset_code" value="'.h($code).'"><button class="btn danger">Annulla</button></form>';
+        if(($state['state']??'')==='error')$body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="retry_reference"><input type="hidden" name="dataset_code" value="'.h($code).'"><button class="btn primary">Riprova</button></form><form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="cancel_reference"><input type="hidden" name="dataset_code" value="'.h($code).'"><button class="btn danger">Annulla</button></form>';
         if(($state['state']??'')==='staged')$body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="apply_reference_update"><input type="hidden" name="dataset_code" value="'.h($code).'"><button class="btn secondary">Applica anteprima</button></form>';
         $previous=fetch_one($pdo,'SELECT id FROM '.table($config,'reference_sources').' WHERE code=? AND status=\'archived\' LIMIT 1',[$code]);
         if($previous)$body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="rollback_reference"><input type="hidden" name="dataset_code" value="'.h($code).'"><button class="btn ghost">Rollback</button></form>';
@@ -2526,6 +2908,13 @@ function platform_page(PDO $pdo, array $config, array $user): string {
         .'<div class="action-row"><form method="post">'.csrf_field().'<input type="hidden" name="action" value="run_maintenance"><button class="btn primary">Esegui manutenzione ora</button></form>'
         .'<form method="post" action="?route=backup">'.csrf_field().'<button class="btn secondary">Scarica backup completo</button></form></div>'
         .'<form method="post" class="mt-4"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="set_cron_mode"><label>Modalità manutenzione<select name="cron_mode"><option value="none"'.($mode==='none'?' selected':'').'>Senza cron</option><option value="cronjob"'.($mode==='cronjob'?' selected':'').'>cron-job.org</option><option value="hosting"'.($mode==='hosting'?' selected':'').'>Cron hosting</option></select></label></div><div class="actions"><span></span><button class="btn secondary">Salva modalità</button></div></form>'
+        .'<h3>Automazione notturna</h3><p class="muted">Con cron hosting o cron-job.org attivo, nella finestra configurata Jisshi controlla le nuove versioni e aggiorna automaticamente le fonti ministeriali in coda sequenziale, con riepilogo, errori isolati e rollback. Senza cron restano avviso e avvio manuale o automatico in sessione. L’aggiornamento applicativo automatico avviene solo con politica <strong>Automatico</strong> esplicitamente selezionata, con backup pre-update, verifica SHA-256/manifest, rollback e audit.</p>'
+        .'<form method="post"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="set_automation">'
+        .'<label>Politica aggiornamento Jisshi<select name="app_update_policy"><option value="notify"'.(automation_settings($pdo,$config)['app_update_policy']==='notify'?' selected':'').'>Solo avviso</option><option value="auto"'.(automation_settings($pdo,$config)['app_update_policy']==='auto'?' selected':'').'>Automatico notturno con cron</option><option value="off"'.(automation_settings($pdo,$config)['app_update_policy']==='off'?' selected':'').'>Disattivato</option></select></label>'
+        .'<label>Inizio finestra notturna<input type="time" name="nightly_start" value="'.h(automation_settings($pdo,$config)['nightly_start']).'"></label>'
+        .'<label>Fine finestra notturna<input type="time" name="nightly_end" value="'.h(automation_settings($pdo,$config)['nightly_end']).'"></label>'
+        .'<label class="checkbox"><input type="checkbox" name="nightly_enabled" value="1"'.(automation_settings($pdo,$config)['nightly_enabled']?' checked':'').'> Aggiorna fonti ministeriali di notte se cron attivo</label>'
+        .'</div><div class="actions"><span class="muted">Modalità cron attuale: '.h($mode).' · Ultima manutenzione: '.h($last).'</span><button class="btn primary">Salva automazione</button></div></form>'
         .'<h3>Archivio unico piattaforma</h3><p>Il backup è sempre un unico archivio piattaforma con manifest tenant, conteggi e checksum. Dal medesimo archivio è possibile ripristinare l’intera piattaforma oppure un solo tenant indicando il codice meccanografico.</p>'
         .'<form method="post" action="?route=backup"><div class="form">'.csrf_field().'<label>Passphrase cifratura facoltativa<input type="password" name="passphrase" autocomplete="new-password" placeholder="Almeno 12 caratteri"></label></div><div class="actions"><span class="muted">Archivio unico; passphrase facoltativa AES-256-GCM.</span><button class="btn secondary">Scarica archivio unico piattaforma</button></div></form>'
         .'<form method="post" enctype="multipart/form-data" class="mt-4"><div class="form">'.csrf_field().'<input type="hidden" name="action" value="preview_platform_backup"><label>Archivio unico piattaforma<input type="file" name="backup" accept="application/json,.json" required></label><label>Passphrase se cifrato<input type="password" name="passphrase" autocomplete="current-password"></label></div><div class="actions"><span class="muted">Anteprima tenant contenuti; nessun dato sostituito in questa fase.</span><button class="btn secondary">Anteprima archivio unico</button></div></form>'
@@ -2607,10 +2996,41 @@ function handle_platform_action(PDO $pdo, array $config, array $user): void {
                 if(reference_update_mode($pdo,$config)==='auto'&&($meta['phase']??'')==='ready'){
                     $applied=reference_apply_staged($pdo,$config,$datasetCode,(int)$user['id']);
                     flash('Riferimento aggiornato: '.$applied['name'].' '.$applied['version'].' · '.$applied['entries'].' voci.');
+                }elseif(($meta['phase']??'')==='processing'){
+                    flash('Elaborazione automatica in corso: '.$meta['processed_records'].' record normalizzati. Avanza da sola, senza ulteriori click.');
+                }elseif(($meta['phase']??'')==='paused'){
+                    flash('Elaborazione in pausa: usa Riprendi o Annulla.','error');
+                }elseif(($meta['phase']??'')==='error'){
+                    flash('Elaborazione interrotta: '.($meta['error']??'errore non specificato').' Usa Riprova o Annulla.','error');
                 }else{
-                    flash(($meta['phase']??'')==='processing'?'Elaborazione avviata in blocchi: '.$meta['processed_records'].' record normalizzati. Continua dalla tabella o tramite manutenzione automatica.':'Anteprima pronta: '.$meta['name'].' '.$meta['version'].' · formato '.$meta['chosen_format'].' · '.$meta['diff']['entries'].' voci, '.$meta['diff']['new'].' nuove, '.$meta['diff']['changed'].' modificate, '.$meta['diff']['removed'].' rimosse. Seleziona Applica anteprima per completare.');
+                    flash('Anteprima pronta: '.$meta['name'].' '.$meta['version'].' · formato '.$meta['chosen_format'].' · '.$meta['diff']['entries'].' voci, '.$meta['diff']['new'].' nuove, '.$meta['diff']['changed'].' modificate, '.$meta['diff']['removed'].' rimosse. Seleziona Applica anteprima per completare.');
                 }
                 redirect('?page=platform&view=references');
+            case 'pause_reference':
+                $datasetCode=strtoupper(clean_text($_POST['dataset_code']??'',80,'Dataset'));
+                reference_pause($pdo,$config,$datasetCode,(int)$user['id']);
+                flash('Elaborazione in pausa.');redirect('?page=platform&view=references');
+            case 'cancel_reference':
+                $datasetCode=strtoupper(clean_text($_POST['dataset_code']??'',80,'Dataset'));
+                $cancelled=reference_cancel($pdo,$config,$datasetCode,(int)$user['id']);
+                flash(!empty($cancelled['cancel_pending'])?'Annullamento richiesto: sarà completato al termine del blocco corrente.':'Elaborazione annullata. I dati installati non sono stati modificati.');
+                redirect('?page=platform&view=references');
+            case 'retry_reference':
+                $datasetCode=strtoupper(clean_text($_POST['dataset_code']??'',80,'Dataset'));
+                $meta=reference_retry($pdo,$config,$datasetCode,(int)$user['id']);
+                flash(($meta['phase']??'')==='ready'?'Anteprima pronta. Seleziona Applica anteprima per completare.':(($meta['phase']??'')==='error'?'Elaborazione interrotta: '.($meta['error']??'errore non specificato'):'Elaborazione automatica ripresa: avanza da sola, senza ulteriori click.'),($meta['phase']??'')==='error'?'error':'success');
+                redirect('?page=platform&view=references');
+            case 'update_all_references':
+                $state=reference_update_all_start($pdo,$config,(int)$user['id'],'manual');
+                $payload=reference_update_all_payload($state);
+                flash(($state['status']??'')==='done'?'Aggiornamento completo terminato: '.$payload['done'].'/'.$payload['total'].' dataset elaborati. Controlla riepilogo, delta ed errori.':'Aggiornamento completo automatico in corso: '.$payload['done'].'/'.$payload['total'].' dataset. Avanza da solo, senza ulteriori click.');
+                redirect('?page=platform&view=references');
+            case 'pause_all_references':
+                reference_update_all_pause($pdo,$config,(int)$user['id']);
+                flash('Aggiornamento completo in pausa.');redirect('?page=platform&view=references');
+            case 'cancel_all_references':
+                reference_update_all_cancel($pdo,$config,(int)$user['id']);
+                flash('Aggiornamento completo annullato. I dataset già applicati restano disponibili con rollback.');redirect('?page=platform&view=references');
             case 'apply_reference_update':
                 $datasetCode=strtoupper(clean_text($_POST['dataset_code']??'',80,'Dataset'));
                 $applied=reference_apply_staged($pdo,$config,$datasetCode,(int)$user['id']);
@@ -2702,6 +3122,15 @@ function handle_platform_action(PDO $pdo, array $config, array $user): void {
                 setting($pdo,$config,'cron_mode',$mode);
                 audit($pdo,$config,null,(int)$user['id'],'cron_mode_updated',$mode);
                 flash('Modalità manutenzione aggiornata.'); redirect('?page=platform&view=system');
+            case 'set_automation':
+                $policy=in_array($_POST['app_update_policy']??'',['notify','auto','off'],true)?$_POST['app_update_policy']:'notify';
+                $start=preg_match('/^([01]\d|2[0-3]):[0-5]\d$/',(string)($_POST['nightly_start']??''))?$_POST['nightly_start']:'02:00';
+                $end=preg_match('/^([01]\d|2[0-3]):[0-5]\d$/',(string)($_POST['nightly_end']??''))?$_POST['nightly_end']:'05:00';
+                setting($pdo,$config,'app_update_policy',$policy);
+                setting($pdo,$config,'nightly_enabled',!empty($_POST['nightly_enabled'])?'1':'0');
+                setting($pdo,$config,'nightly_start',$start);setting($pdo,$config,'nightly_end',$end);
+                audit($pdo,$config,null,(int)$user['id'],'automation_updated',$policy.':'.$start.'-'.$end);
+                flash('Automazione notturna salvata. L’aggiornamento applicativo automatico richiede cron attivo e politica Automatico.');redirect('?page=platform&view=system');
             case 'save_integration':{
                 $code=(string)($_POST['integration']??'');$defs=integration_definitions();if(!isset($defs[$code]))throw new ValidationException('Integrazione non riconosciuta.');
                 $cfg=integration_config($pdo,$config,$code);$cfg['environment']=in_array($_POST['environment']??'',['mock','sandbox','production'],true)?$_POST['environment']:'mock';
@@ -3736,7 +4165,7 @@ if($route==='maintenance'){
     $provided=(string)($_SERVER['HTTP_X_JISSHI_CRON']??'');
     $expected=(string)($config['cron_token']??'');
     if(strlen($expected)<32||!hash_equals($expected,$provided)){http_response_code(403);header('Content-Type: application/json');echo json_encode(['ok'=>false,'error'=>'forbidden']);exit;}
-    $result=process_jobs($pdo,$config,50,20);
+    $result=process_jobs($pdo,$config,50,20,true);
     header('Content-Type: application/json');echo json_encode(['ok'=>true]+$result);exit;
 }
 
@@ -3801,6 +4230,41 @@ if($platformMode) $_SESSION['context_mode']='platform';
 
 opportunistic_maintenance($pdo,$config);
 
+if($route==='reference_progress'){
+    require_superadmin($pdo,$config,$user);
+    if(($_SERVER['REQUEST_METHOD']??'GET')!=='POST'){http_response_code(405);header('Allow: POST');exit('Metodo non consentito.');}
+    require_csrf();
+    $datasetCode=strtoupper(trim((string)($_POST['dataset_code']??'')));
+    $mode=(string)($_POST['mode']??'');
+    session_write_close();
+    header('Content-Type: application/json; charset=utf-8');header('Cache-Control: no-store, private');
+    try{
+        $updateAll=reference_update_all_state($pdo,$config);
+        if($mode==='all'||($updateAll['status']??'')==='running'){
+            $state=reference_update_all_loop($pdo,$config,(int)$user['id'],12);
+            $payload=reference_update_all_payload($state);
+            $currentMeta=!empty($state['current'])?reference_meta((string)$state['current']):null;
+            echo json_encode(['ok'=>true,'update_all'=>$payload,'current'=>($currentMeta?reference_progress_payload($currentMeta):null)],JSON_UNESCAPED_UNICODE);exit;
+        }
+        if(!isset(reference_catalog_definitions()[$datasetCode]))throw new ValidationException('Dataset non riconosciuto.');
+        $meta=reference_process_loop($pdo,$config,$datasetCode,(int)$user['id'],12);
+        if(($meta['phase']??'')==='ready'&&reference_update_mode($pdo,$config)==='auto')reference_apply_staged($pdo,$config,$datasetCode,(int)$user['id']);
+        echo json_encode(reference_progress_payload($meta),JSON_UNESCAPED_UNICODE);exit;
+    }catch(Throwable $e){http_response_code(422);echo json_encode(['ok'=>false,'error'=>$e->getMessage()],JSON_UNESCAPED_UNICODE);exit;}
+}
+if($route==='reference_export'){
+    require_superadmin($pdo,$config,$user);
+    if(($_SERVER['REQUEST_METHOD']??'GET')!=='POST'){http_response_code(405);header('Allow: POST');exit('Metodo non consentito.');}
+    require_csrf();
+    [$where,$params,$filters]=reference_record_filters($_POST);
+    $rows=fetch_all($pdo,'SELECT e.code,e.name,e.parent_code,e.entry_type,e.level_code,e.school_type,e.municipality,e.municipality_code,e.province,e.region,e.address,e.postal_code,e.study_track,e.is_primary_site,s.code source_code,s.version source_version,s.license,s.checksum FROM '.table($config,'reference_entries').' e JOIN '.table($config,'reference_sources').' s ON s.id=e.source_id WHERE '.implode(' AND ',$where).' ORDER BY e.code LIMIT 5000',$params);
+    audit($pdo,$config,null,(int)$user['id'],'reference_exported',(string)count($rows));
+    header('Content-Type: text/csv; charset=utf-8');header('Content-Disposition: attachment; filename="jisshi-riferimenti-ministeriali.csv"');
+    $out=fopen('php://output','w');
+    fputcsv($out,['codice','denominazione','codice_istituto_principale','tipo_record','ordine','tipologia','comune','codice_comune','provincia','regione','indirizzo','cap','indirizzo_opzione','sede_principale','fonte','versione_fonte','licenza','checksum_fonte'],';');
+    foreach($rows as $r)fputcsv($out,array_map('csv_safe',[$r['code'],$r['name'],$r['parent_code'],$r['entry_type'],$r['level_code'],$r['school_type'],$r['municipality'],$r['municipality_code'],$r['province'],$r['region'],$r['address'],$r['postal_code'],$r['study_track'],$r['is_primary_site'],$r['source_code'],$r['source_version'],$r['license'],$r['checksum']]),';');
+    fclose($out);exit;
+}
 if($route==='tenant_backup_export'){
     if(($_SERVER['REQUEST_METHOD']??'GET')!=='POST'){http_response_code(405);header('Allow: POST');exit('Metodo non consentito.');}
     require_csrf();$tenantId=(int)($_POST['tenant_id']??0);
@@ -3836,7 +4300,7 @@ if($route==='export_students'){
 
 if($_SERVER['REQUEST_METHOD']==='POST'){
     $postedAction=(string)($_POST['action']??'');
-    $platformActions=['create_school','update_school','create_tenant_campus','set_tenant_primary_campus','check_app_update','snooze_app_update','set_reference_update_mode','check_reference_updates','update_reference','apply_reference_update','rollback_reference','install_demo','remove_demo','run_maintenance','set_cron_mode','save_integration','test_integration','preview_platform_backup','confirm_platform_tenant_restore','preview_tenant_backup','confirm_tenant_backup','restore_backup','import_reference'];
+    $platformActions=['create_school','update_school','create_tenant_campus','set_tenant_primary_campus','check_app_update','snooze_app_update','set_reference_update_mode','check_reference_updates','update_reference','pause_reference','cancel_reference','retry_reference','update_all_references','pause_all_references','cancel_all_references','apply_reference_update','rollback_reference','install_demo','remove_demo','run_maintenance','set_cron_mode','set_automation','save_integration','test_integration','preview_platform_backup','confirm_platform_tenant_restore','preview_tenant_backup','confirm_tenant_backup','restore_backup','import_reference'];
     if(in_array($postedAction,$platformActions,true) || $platformMode){
         handle_platform_action($pdo,$config,$user);
     }
