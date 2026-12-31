@@ -55,3 +55,5 @@ Ogni record Gestioni mostra percentuale di completezza ed elementi obbligatori m
 Sono inclusi snapshot destinatari di classe per le comunicazioni, generazione piano rate con ripartizione esatta dei centesimi, export CSV degli elementi del record, controllo quorum numerico, capacità servizi, feedback almeno pari alle consegne, mandati non superiori a impegni/fatture e divieto di modificare un protocollo registrato salvo eventi PEC, firma, conservazione, pubblicazione o accesso.
 
 Integrazioni, firma qualificata, conservazione a norma, pagamenti esterni e flussi ministeriali restano attivi solo dopo accreditamenti, contratti, credenziali e verifiche esterne.
+
+Documenti con lo stesso nome nello stesso record sono versionati progressivamente e conservano checksum per versione. Le comunicazioni pubblicate accodano una notifica generica senza contenuti sensibili; consegna push/email effettiva richiede provider e configurazioni esterni verificati. Il whistleblowing è gestito come procedimento riservato con segnalazione e istruttoria, senza sostituire canali o adempimenti esterni applicabili.

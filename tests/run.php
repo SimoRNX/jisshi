@@ -796,6 +796,13 @@ $orgDetail=http('GET',$base.'?page=modules&module=organi&record_id='.$orgId,$jar
 http('POST',$base.'?page=modules&module=organi&record_id='.$orgId,$jar('admin'),['_csrf'=>csrf($orgDetail['body']),'action'=>'update_module_status','module'=>'organi','record_id'=>(string)$orgId,'status'=>'approved']);
 $orgDetail=http('GET',$base.'?page=modules&module=organi&record_id='.$orgId,$jar('admin'));
 check(contains($orgDetail['body'],'Quorum non raggiunto')||contains($orgDetail['body'],'Separazione dei compiti'),'Approvazione collegiale bloccata da quorum o separazione compiti');
+
+$wb=http('GET',$base.'?page=modules&module=protocollo',$jar('admin'));
+check(contains($wb['body'],'Whistleblowing'),'Whistleblowing riservato disponibile in Protocollo e documenti');
+$detail=http('GET',$base.'?page=modules&module=pagamenti&record_id='.$paymentRecordId,$jar('admin'));
+http('POST',$base.'?page=modules&module=pagamenti&record_id='.$paymentRecordId,$jar('admin'),['_csrf'=>csrf($detail['body']),'action'=>'upload_module_attachment','record_id'=>(string)$paymentRecordId,'classification'=>'restricted'],[],['attachment'=>$attachmentFile]);
+$detail=http('GET',$base.'?page=modules&module=pagamenti&record_id='.$paymentRecordId,$jar('admin'));
+check(contains($detail['body'],'versione 2'),'Documento con stesso nome versionato progressivamente');
 $diagnostics=http('GET',$base.'?route=diagnostics',$jar('installer'));
 $diagnosticsData=json_decode($diagnostics['body'],true);
 check($diagnostics['status']===200&&($diagnosticsData['version']??'')!==''&&!contains($diagnostics['body'],'cron_token')&&contains($diagnostics['body'],'external_evidence_required'),'Diagnostica hosting superadmin senza segreti e limiti esterni');
