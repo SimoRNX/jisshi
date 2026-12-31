@@ -2,6 +2,19 @@
 
 Tutte le modifiche rilevanti di Jisshi sono documentate qui e nelle release GitHub.
 
+## 0.3.1
+
+### Fonti ministeriali
+
+- corretta la risoluzione degli URL di download del catalogo ufficiale: una pagina HTML restituita al posto del dataset non viene più interpretata come XML;
+- JSON ufficiale formato preferito per le fonti ministeriali, con fallback CSV/XML solo se JSON è assente o non valido; interfaccia mostra formato scelto e motivo del fallback;
+- download streaming con compressione HTTP, ETag/Last-Modified, ripresa tramite file parziale quando supportata e controllo metadati prima del download;
+- parsing streaming JSON-LD/CSV/XML, elaborazione a blocchi riprendibile tramite manutenzione con o senza cron, limiti di memoria/tempo e pulizia staging;
+- importazione in tabelle normalizzate versionate con provenienza, fonte, licenza, data, checksum, chiavi naturali ministeriali, relazioni istituzione-plesso-ordine-indirizzo e indici di lookup;
+- snapshot locale compatto nelle tabelle normalizzate, delta per record nuovi/modificati/rimossi, anteprima aggregata, applicazione atomica e rollback; archivi grezzi solo in staging temporaneo e rimossi dopo l’applicazione;
+- messaggi di errore specifici per origine, formato, schema, dimensione e download;
+- librerie locali Bootstrap 5.3.9 e Bootstrap Icons 1.13.2, versioni stabili supportate verificate.
+
 ## 0.3.0
 
 ### Percorsi, plessi e riferimenti ministeriali

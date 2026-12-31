@@ -2,7 +2,7 @@
 
 ## Ambito
 
-La versione 0.3.0 consolida fondamenta strutturate per istituzioni, plessi, anni scolastici, classi, materie, persone, identità, membership, studenti, famiglie, tutori, delegati, personale e assegnazioni.
+La versione 0.3.1 consolida fondamenta strutturate per istituzioni, plessi, anni scolastici, classi, materie, persone, identità, membership, studenti, famiglie, tutori, delegati, personale e assegnazioni.
 
 ## Configurazione guidata
 
@@ -38,7 +38,7 @@ Fonti tecniche di riferimento:
 - dataset territoriali ISTAT/SITUAS per comuni, province e regioni;
 - dizionari ministeriali per indirizzi/opzioni, materie e classi di concorso quando pubblicati in formato riutilizzabile.
 
-Gli snapshot sono locali e versionati. I dataset ufficiali di scuole statali, paritarie e province autonome sono precompilati: il superadmin seleziona Aggiorna e visualizza nome, origine, scopo, versione/data attuale e disponibile, formato/dimensione, licenza ed esito verifica. Modalità solo avviso, automatica controllata o disattivata; controllo settimanale tramite cron hosting, cron-job.org, manutenzione manuale o visite. Download solo HTTPS da host ufficiali allowlist, limiti di dimensione/timeout, staging, validazione schema, anteprima differenze, applicazione atomica, rollback e audit. Nessun dato personale viene inviato; importazione manuale resta disponibile nelle opzioni avanzate. La ricerca per codice meccanografico precompila denominazione, percorso/tipologia, comune, provincia, regione e istituto principale quando presenti.
+Gli snapshot sono locali e versionati. I dataset ufficiali di scuole statali, paritarie e province autonome sono precompilati: il superadmin seleziona Aggiorna e visualizza nome, origine, scopo, versione/data attuale e disponibile, formato/dimensione, licenza ed esito verifica. Modalità solo avviso, automatica controllata o disattivata; controllo settimanale tramite cron hosting, cron-job.org, manutenzione manuale o visite. JSON ufficiale è il formato preferito; CSV/XML sono fallback se JSON è assente o non valido e l’interfaccia mostra formato scelto e motivo. Download solo HTTPS da host ufficiali allowlist con compressione HTTP, ETag/Last-Modified, ripresa quando supportata, parsing streaming ed elaborazione a blocchi riprendibile tramite manutenzione con o senza cron. I dati sono importati in tabelle normalizzate versionate con provenienza, licenza, data, checksum, chiavi naturali ministeriali, relazioni istituzione-plesso-ordine-indirizzo e indici di lookup. Lo snapshot locale è costituito dalle tabelle normalizzate compatte; gli archivi grezzi restano solo in staging temporaneo e vengono rimossi dopo applicazione. Sono previsti delta, anteprima aggregata, applicazione atomica, rollback, audit e pulizia staging. Nessun dato personale viene inviato; importazione manuale resta disponibile nelle opzioni avanzate. La ricerca per codice meccanografico precompila denominazione, percorso/tipologia, comune, provincia, regione e istituto principale quando presenti.
 
 ## Compatibilità
 
