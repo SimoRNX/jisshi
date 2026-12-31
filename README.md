@@ -6,7 +6,7 @@ Jisshi unisce registro elettronico, segreteria didattica e digitale, valutazione
 
 ## Stato
 
-Versione **0.1.2**: un piccolo `index.php` **bootstrap** scarica da GitHub Releases il pacchetto applicativo separato, lo verifica con SHA-256/manifest e lo estrae su shared hosting. L'applicazione crea una **piattaforma vuota con superadmin**, scuole gestite solo dal superadmin, demo solo su richiesta esplicita, interfaccia Bootstrap 5 + design system Jisshi con asset locali, registro, segreteria essenziale, area famiglia/studente, comunicazioni, colloqui, import/export, backup e manutenzione con o senza cron.
+Versione **0.2.0**: un piccolo `index.php` **bootstrap** scarica da GitHub Releases il pacchetto applicativo separato, lo verifica con SHA-256/manifest e lo estrae su shared hosting. L'applicazione crea una **piattaforma vuota con superadmin**, scuole gestite solo dal superadmin, demo solo su richiesta esplicita, interfaccia Bootstrap 5 + design system Jisshi con asset locali, registro, anagrafiche e relazioni strutturate, configurazione guidata per ordine/tipologia/sezioni/indirizzi, riferimenti ministeriali locali versionati, area famiglia/studente, comunicazioni, colloqui, import con anteprima, backup e manutenzione con o senza cron.
 
 Per provarla su hosting condiviso PHP/MySQL carica **solo il bootstrap `index.php`** nella cartella pubblica e apri l'indirizzo nel browser: scaricherà il pacchetto ufficiale, poi l'installer creerà solo la piattaforma vuota e il superadmin, nessuna scuola e nessuna demo. Se il download HTTPS è bloccato, carica manualmente lo ZIP ufficiale con SHA-256. Guida: [Come aggiornare Jisshi](docs/operations/updating.md).
 
@@ -31,6 +31,7 @@ Per provarla su hosting condiviso PHP/MySQL carica **solo il bootstrap `index.ph
 - [Decisioni architetturali](docs/architecture/decisions.md)
 - [Modello dati iniziale](docs/architecture/data-model.md)
 - [Ruoli e permessi](docs/product/roles-permissions.md)
+- [Anagrafiche, relazioni e configurazione](docs/product/registry-configuration.md)
 - [Sicurezza](docs/security/threat-model.md)
 - [Privacy e conformità](docs/compliance/privacy-compliance.md)
 - [Roadmap](docs/product/roadmap.md)
