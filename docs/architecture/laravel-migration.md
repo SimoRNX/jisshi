@@ -8,7 +8,7 @@ La migrazione è approvata come direzione architetturale, con adozione increment
 
 ## Obiettivo e vincoli non negoziabili
 
-- Laravel 13 su PHP 8.3 o superiore, MySQL 8.0 o MariaDB 10.6 o superiore.
+- Laravel 13 su PHP 8.4 o superiore, MySQL 8.0 o MariaDB 10.6 o superiore, Bootstrap 5.3 con asset locali.
 - Installazione su hosting condiviso caricando manualmente solo il bootstrap `index.php`.
 - Nessun requisito di shell, Composer, Node.js, Docker, Redis, worker permanenti o cron sul server.
 - Pacchetto di rilascio precompilato: `vendor/`, asset e cache applicative generate in CI, con `composer.lock`, licenze, checksum e manifest.
@@ -16,11 +16,15 @@ La migrazione è approvata come direzione architetturale, con adozione increment
 - Piattaforma inizialmente vuota, superadmin globale, tenant logici con `tenant_id`, isolamento e autorizzazioni lato server.
 - Nessun dato personale in log, test, screenshot o pacchetti; asset esclusivamente locali.
 
-Laravel 13 richiede PHP 8.3 o superiore e le estensioni Ctype, cURL, DOM, Fileinfo, Filter, Hash, Mbstring, OpenSSL, PCRE, PDO, Session, Tokenizer e XML. Il passaggio alza quindi il requisito minimo corrente PHP 8.2: il bootstrap deve bloccare l'aggiornamento con messaggio chiaro e mantenere disponibile l'ultima release compatibile finché l'hosting non offre PHP 8.3.
+Laravel 13 richiede PHP 8.3 o superiore e le estensioni Ctype, cURL, DOM, Fileinfo, Filter, Hash, Mbstring, OpenSSL, PCRE, PDO, Session, Tokenizer e XML. Il requisito di progetto è PHP 8.4 o superiore, sopra il minimo del framework, per allineare runtime e supporto di sicurezza. Il passaggio alza quindi il requisito minimo corrente PHP 8.2: il bootstrap deve bloccare l'aggiornamento con messaggio chiaro e mantenere disponibile l'ultima release compatibile finché l'hosting non offre PHP 8.4.
+
+## Librerie
+
+Solo librerie indispensabili, aggiornate a versioni stabili supportate e compatibili, con licenza, checksum, provenienza e scansione vulnerabilità verificate a ogni release. Nessun pacchetto aggiuntivo è introdotto per comodità se Laravel, PHP o il codice esistente coprono il requisito. Dipendenze inutilizzate sono rimosse; asset Bootstrap 5.3 e icone restano locali, senza CDN, tracker, font remoti o analytics.
 
 ## Modello di distribuzione su hosting condiviso
 
-Il bootstrap resta l'unico file caricato manualmente e l'unico ingresso pubblico. Scarica o riceve lo ZIP ufficiale, verifica SHA-256 e manifest, estrae in staging e installa in modo atomico con backup file e rollback.
+Il bootstrap resta l'unico file caricato manualmente e l'unico ingresso pubblico. Offre wizard di installazione e updater guidato senza terminale: verifica requisiti, scarica o riceve lo ZIP ufficiale, verifica SHA-256 e manifest, crea backup, estrae in staging, esegue migrazioni a blocchi, verifica integrità e installa in modo atomico con rollback automatico o manuale.
 
 Struttura target:
 
@@ -98,7 +102,7 @@ La migrazione può essere dichiarata completa solo quando:
 - URL, API v1, PWA, backup/ripristino e aggiornamento/rollback superano test di equivalenza;
 - pacchetto, vendor e dipendenze hanno licenze compatibili, checksum, provenienza e scansione vulnerabilità;
 - prestazioni e limiti di estrazione sono accettabili su hosting condiviso simulato;
-- documentazione e note di rilascio dichiarano requisito PHP 8.3 e percorso di rollback.
+- documentazione e note di rilascio dichiarano requisito PHP 8.4 e percorso di rollback.
 
 ## Rischi principali
 

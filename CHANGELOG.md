@@ -4,7 +4,7 @@ Tutte le modifiche rilevanti di Jisshi sono documentate qui e nelle release GitH
 
 ## 0.7.0
 
-- decisione architetturale e piano incrementale di migrazione a Laravel 13 su PHP 8.3, con pacchetto precompilato per hosting condiviso, preservazione di dati/API/interfaccia/PWA e test di equivalenza; il runtime di questa release resta il monolite PHP corrente;
+- decisione architetturale e piano incrementale di migrazione a Laravel 13 su PHP 8.4, MySQL 8 e Bootstrap 5.3, con pacchetto precompilato per hosting condiviso, preservazione di dati/API/interfaccia/PWA e test di equivalenza; il runtime di questa release resta il monolite PHP corrente;
 
 - accesso superadmin a tutte le aree e funzioni di ogni scuola attiva tramite selettore esplicito scuola/ruolo/contesto, banner persistente, autorizzazioni lato server, isolamento tenant, conferme per azioni sensibili e audit completo;
 - impersonificazione sicura con selezione utente/scuola/ruolo, motivo obbligatorio, durata limitata, banner persistente, uscita immediata, scadenza automatica, audit inizio/fine/azioni, divieto per altri superadmin e blocco di password/MFA/passkey e azioni sensibili o distruttive;
