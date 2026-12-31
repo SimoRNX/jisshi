@@ -8,7 +8,7 @@ declare(strict_types=1);
  * funzioni PHP modulari e CSS/JS/Bootstrap sono asset separati in public/.
  */
 
-const JISSHI_VERSION = '0.6.0';
+const JISSHI_VERSION = '0.7.0';
 if (!defined('JISSHI_ROOT')) define('JISSHI_ROOT', __DIR__ . '/..');
 if (!defined('CONFIG_FILE')) define('CONFIG_FILE', JISSHI_ROOT . '/jisshi-config.php');
 
