@@ -815,3 +815,11 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,.btn:focus-visib
 .detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.75rem;margin:1rem 0}.detail-grid>div{background:var(--j-surface-muted,#f6f8fb);border:1px solid var(--j-border,#d9e0ea);border-radius:.75rem;padding:.75rem}.detail-grid dt{font-weight:700}.detail-grid dd{margin:.25rem 0 0;overflow-wrap:anywhere}
 .clean-list{padding-left:1.2rem}.timeline{padding-left:1.4rem}.timeline li{margin:.65rem 0}
 @media print{body{background:#fff}.sidebar,.mobile-nav,.topbar,.module-group,.actions,form{display:none!important}.main{margin:0!important;padding:0!important}.section{box-shadow:none;border:0}.print-area{color:#000}}
+
+html[data-theme="dark"]{--j-bg:#0d1420;--j-surface:#162033;--j-surface-soft:#1b2942;--j-surface-muted:#22314d;--j-text:#edf2f8;--j-muted:#b7c2d4;--j-faint:#9fb0c7;--j-line:#31425f;--j-line-strong:#465b7d;--j-brand-soft:#1d335f;--j-brand-dark:#9db9ff;color-scheme:dark}
+html[data-theme="dark"] body{background:var(--j-bg);color:var(--j-text)}
+html[data-theme="dark"] input,html[data-theme="dark"] select,html[data-theme="dark"] textarea,html[data-theme="dark"] .card,html[data-theme="dark"] .school-card,html[data-theme="dark"] .table-wrap,html[data-theme="dark"] .multi-select-option,html[data-theme="dark"] .multi-select-menu summary,html[data-theme="dark"] .update-notes{background:var(--j-surface);color:var(--j-text)}
+html[data-theme="dark"] label{color:var(--j-text)}html[data-theme="dark"] .btn.secondary{background:var(--j-surface);color:var(--j-text)}
+html[data-theme="light"]{color-scheme:light}
+:focus-visible{outline:3px solid rgba(36,81,198,.45);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}

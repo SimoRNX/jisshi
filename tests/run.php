@@ -647,6 +647,34 @@ $hash=hash_hmac('sha1',pack('J',intdiv(time(),30)),$key,true);$off=ord($hash[19]
 http('POST',$base.'?page=security',$jar('admin'),['_csrf'=>csrf($security['body']),'action'=>'enable_mfa','mfa_code'=>$code]);
 $security=http('GET',$base.'?page=security',$jar('admin'));
 check(contains($security['body'],'MFA attiva'),'MFA TOTP attivata con segreto cifrato');
+$manifest=http('GET',$base.'?route=manifest');
+$manifestData=json_decode($manifest['body'],true);
+check(($manifestData['display']??'')==='standalone'&&count($manifestData['icons']??[])>=3&&count($manifestData['shortcuts']??[])===3,'Manifest PWA installabile con icone e scorciatoie');
+$icon=http('GET',$base.'?route=pwa_icon&size=192');
+check($icon['status']===200&&str_starts_with($icon['body'],"\x89PNG"),'Icona PWA PNG generata localmente');
+$sw=http('GET',$base.'?route=sw.js');
+check(contains($sw['body'],'jisshi-static-')&&contains($sw['body'],'?route=offline')&&contains($sw['body'],'req.method!=="GET"'),'Service worker versionato con offline sicuro');
+$offline=http('GET',$base.'?route=offline');
+check(contains($offline['body'],'non memorizza pagine autenticate'),'Pagina offline senza dati autenticati');
+$security=http('GET',$base.'?page=security',$jar('admin'));
+check(contains($security['body'],'Passkey / WebAuthn')&&contains($security['body'],'Codici di recupero')&&contains($security['body'],'Sessioni e dispositivi')&&contains($security['body'],'App installabile e notifiche')&&contains($security['body'],'Accessibilità e tema'),'Sicurezza con passkey, recupero, sessioni, PWA e tema');
+$passkeyOptions=http('POST',$base.'?route=webauthn_register_options',$jar('admin'),[],['X-CSRF-Token: '.csrf($security['body']),'Content-Type: application/json']);
+check($passkeyOptions['status']===200&&contains($passkeyOptions['body'],'pubKeyCredParams')&&contains($passkeyOptions['body'],'"attestation":"none"'),'Opzioni registrazione passkey WebAuthn');
+http('POST',$base.'?page=security',$jar('admin'),['_csrf'=>csrf($security['body']),'action'=>'generate_recovery_codes','current_password'=>'JisshiDemo2026!']);
+$security=http('GET',$base.'?page=security',$jar('admin'));
+preg_match_all('/\b[A-F0-9]{5}-[A-F0-9]{5}\b/',$security['body'],$rcodes);
+check(count($rcodes[0]??[])>=10,'Codici di recupero monouso generati');
+$pushPayload=json_encode(['endpoint'=>'https://push.example.test/subscription/1','p256dh'=>'test-p256dh','auth'=>'test-auth','label'=>'Test']);
+[$pushCode,$pushOut]=run_cmd(['curl','-sS','-b',$jar('admin'),'-c',$jar('admin'),'-H','Content-Type: application/json','-H','X-CSRF-Token: '.csrf($security['body']),'--data',$pushPayload,$base.'?route=push_subscribe']);
+check(contains($pushOut,'"ok":true'),'Sottoscrizione push predisposta senza dati sensibili');
+login($base,$jar('admin2'),'admin@jisshi.local','JisshiDemo2026!');
+$admin2Page=http('GET',$base.'?page=dashboard',$jar('admin2'));
+check(contains($admin2Page['body'],'Oggi')||contains($admin2Page['body'],'codice MFA')||contains($admin2Page['body'],'Codice MFA'),'Seconda sessione admin gestita');
+$security=http('GET',$base.'?page=security',$jar('admin'));
+http('POST',$base.'?page=security',$jar('admin'),['_csrf'=>csrf($security['body']),'action'=>'revoke_other_sessions']);
+$admin2After=http('GET',$base.'?page=dashboard',$jar('admin2'));
+check(contains($admin2After['body'],'Accedi'),'Revoca altre sessioni efficace');
+
 
 $csvFile = $tmp . '/students.csv';
 file_put_contents($csvFile, "nome;cognome;classe\n=Formula;Test;2ª B\nImportato;Studente;2ª B\n");

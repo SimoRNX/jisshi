@@ -93,3 +93,11 @@ Esito locale aggiornato a ogni release con conteggio riportato nella pull reques
 - percorsi multipli strutturati, plesso principale univoco, sezioni A–Z, migrazione campi testuali, aggiornamento riferimenti ministeriali JSON preferito con fallback CSV/XML, download/parsing streaming, elaborazione a blocchi, tabelle normalizzate, delta, allowlist/staging/checksum/anteprima/rollback e rifiuto esplicito di pagine HTML al posto del dataset.
 
 - avanzamento automatico elaborazione fonti dopo un solo avvio, polling, pausa/annullamento/riprova, coda Aggiorna tutto con errori isolati, consultazione/export record normalizzati senza dati personali, automazione notturna e politica aggiornamento applicativo.
+
+
+## Identità e PWA
+
+- Passkey WebAuthn con attestazione `none`, algoritmi ES256/RS256, verifica challenge/origine/RP ID/firma/contatore e revoca credenziali.
+- Codici di recupero monouso hashati, sessioni registrate e revocabili, MFA TOTP cifrata.
+- Manifest installabile, icone generate localmente, service worker versionato con cache limitata ad asset statici e pagina offline; pagine autenticate e API non vengono memorizzate.
+- Sottoscrizioni push predisposte con chiavi VAPID generate localmente e payload generici senza dati sensibili.
