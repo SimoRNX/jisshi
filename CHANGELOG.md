@@ -2,6 +2,14 @@
 
 Tutte le modifiche rilevanti di Jisshi sono documentate qui e nelle release GitHub.
 
+## 0.4.1
+
+- elaborazione fonti ministeriali a blocchi con avanzamento automatico dopo un solo avvio: loop server-side entro budget sicuro, polling interfaccia con percentuale/record/tempo, ripresa tramite cron hosting, cron-job.org, manutenzione opportunistica o sessione, lock anti-duplicazione e stato persistente;
+- controlli espliciti Pausa, Annulla e Riprova/Riprendi, senza pulsante di continuazione ripetuta;
+- pulsante Aggiorna tutto: coda sequenziale automatica di tutte le fonti precompilate, avanzamento complessivo e per dataset, dataset invariati saltati tramite metadati/ETag, errori isolati, riepilogo finale con delta/errori/rollback, pausa/annullamento globali;
+- consultazione superadmin di dataset, versioni, provenienza, licenza, checksum, record, delta ed errori; ricerca, filtri e paginazione record normalizzati, dettaglio con relazioni istituto principale/plessi e versioni, storico importazioni/rollback ed export CSV controllato senza dati personali;
+- automazione notturna con cron attivo e finestra configurabile per fonti ministeriali; politica aggiornamento applicativo solo avviso/automatico/disattivato, con aggiornamento automatico solo se esplicitamente abilitato, backup pre-update, verifica SHA-256/manifest, rollback e audit; senza cron restano avviso e avvio manuale o automatico in sessione.
+
 ## 0.4.0
 
 - area Gestioni con moduli tenant per segreteria/fascicoli, scrutini/esami/certificazioni, inclusione PEI/PDP/GLO, comunicazioni, didattica, PCTO/orientamento, servizi, pagamenti/rette, protocollo/documenti, organi collegiali, personale, contabilità/inventario, report/API;
