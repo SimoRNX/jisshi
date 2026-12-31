@@ -15,10 +15,14 @@ Aree disponibili: segreteria e fascicoli; scrutini, esami e certificazioni; incl
 - Allegati conservati in storage non pubblico, massimo 10 MB, formati consentiti verificati dal contenuto e download solo dopo controllo permessi.
 - Inclusione forzata a visibilità riservata; record pubblicati visibili a famiglia/studente solo se collegati allo studente o alla classe autorizzata.
 - Audit di creazione, transizioni, partecipanti, firme, allegati, download ed export senza contenuti sensibili.
-- Report aggregati ed endpoint API sola lettura con token hashati, scope e tenant vincolato.
+- Report aggregati ed endpoint API v1 sola lettura con OpenAPI, paginazione/filtri, token hashati, scope, scadenza, revoca, rate limit e tenant vincolato.
+- Webhook HTTPS firmati HMAC SHA-256, accodati con retry, payload minimi senza titoli/dettagli sensibili e protezione da indirizzi interni.
+- Ricerca globale e scadenze dashboard limitate a tenant, ruolo e visibilità del record.
 - Integrazioni esterne predisposte ma non attive senza accreditamenti, contratti e verifiche completati.
 
-## Matrice normativa operativa
+## Matrice normativa
+
+La matrice completa con fonti datate, ID requisito, stati, responsabilità e test è in [Matrice normativa e requisiti verificabili](../compliance/normative-matrix.md). La tabella seguente è un riepilogo operativo.
 
 | Area | Requisiti verificabili |
 | --- | --- |

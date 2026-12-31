@@ -22,10 +22,19 @@ body:
       description: Come verifichiamo che la funzione sia completa?
     validations:
       required: true
+  - type: textarea
+    id: matrice
+    attributes:
+      label: Matrice normativa
+      description: ID NM-* collegati, fonti ufficiali verificate con data, stato richiesto e responsabilità scuola/fornitore/esterno.
+    validations:
+      required: true
   - type: checkboxes
     id: privacy
     attributes:
       label: Privacy
       options:
         - label: La issue non contiene dati reali di studenti, famiglie o personale.
+          required: true
+        - label: Nessuna dichiarazione di conformità, accreditamento o certificazione senza evidenza formale.
           required: true

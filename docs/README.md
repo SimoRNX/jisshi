@@ -25,6 +25,7 @@
 - [Modello delle minacce](security/threat-model.md)
 - [Sicurezza e test automatici](security/testing.md)
 - [Privacy e conformità](compliance/privacy-compliance.md)
+- [Matrice normativa e requisiti verificabili](compliance/normative-matrix.md)
 - [Operazioni e rilasci](operations/releases.md)
 - [Guida di prova 0.1.0](operations/first-release-guide.md)
 - [Changelog](../CHANGELOG.md)

@@ -81,7 +81,7 @@ function jb_require_superadmin(): array {
     jb_session(); $config = jb_config(); $identityId = (int)($_SESSION['identity_id'] ?? 0);
     if (!$config || $identityId <= 0) {
         if ($config && !is_file(JISSHI_APP_FILE)) { jb_legacy_login_page(); exit; }
-        jb_page('Accesso riservato', '<div class="eyebrow">Superadmin</div><h1>Accedi prima come superadmin.</h1><p class="lead">Solo il superadmin della piattaforma può installare o aggiornare il pacchetto Jisshi.</p><div class="actions"><a class="button" href="index.php?page=platform">Vai a Jisshi</a></div>', 403); exit;
+        jb_page('Accesso riservato', '<div class="eyebrow">Superadmin</div><h1>Operazione riservata al superadmin.</h1><p class="lead">Accedi prima come superadmin: solo il superadmin della piattaforma può installare o aggiornare il pacchetto Jisshi.</p><div class="actions"><a class="button" href="index.php?page=platform">Vai a Jisshi</a></div>', 403); exit;
     }
     $pdo = null; $allowed = false;
     try {
@@ -90,7 +90,12 @@ function jb_require_superadmin(): array {
             [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC,PDO::ATTR_EMULATE_PREPARES=>false]);
         $prefix = preg_replace('/[^a-zA-Z0-9_]/', '', (string)($config['db_prefix'] ?? 'jisshi_'));
         $exists = function (string $table) use ($pdo, $prefix): bool { $s = $pdo->prepare('SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?'); $s->execute([$prefix . $table]); return (int)$s->fetchColumn() > 0; };
-        if ($exists('platform_roles')) {
+        if ($exists('identity_sessions') && !empty($_SESSION['session_record_id'])) {
+            $s = $pdo->prepare('SELECT COUNT(*) FROM ' . jb_table($config, 'identity_sessions') . ' WHERE id=? AND identity_id=? AND revoked_at IS NULL');
+            $s->execute([(int)$_SESSION['session_record_id'], $identityId]);
+            if ((int)$s->fetchColumn() === 0) { $_SESSION = []; $identityId = 0; }
+        }
+        if ($identityId > 0 && $exists('platform_roles')) {
             $s = $pdo->prepare('SELECT COUNT(*) FROM ' . jb_table($config, 'platform_roles') . " WHERE identity_id=? AND role='superadmin'"); $s->execute([$identityId]); $allowed = (int)$s->fetchColumn() > 0;
         } elseif ($exists('audit')) {
             // Compatibilità con installazioni precedenti in un unico file: chi ha installato diventa superadmin alla migrazione.

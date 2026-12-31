@@ -10,7 +10,11 @@ Tutte le modifiche rilevanti di Jisshi sono documentate qui e nelle release GitH
 - export CSV gestioni controllato e audit download documenti;
 - passkey/WebAuthn ES256/RS256 con verifica challenge, origine, dominio, firma e contatore; codici recupero monouso e sessioni revocabili;
 - PWA installabile con manifest, icone locali, scorciatoie, service worker versionato, cache solo asset statici, offline senza dati autenticati, aggiornamento controllato e notifiche predisposte con testi generici;
-- tema chiaro/scuro/sistema e controlli accessibilità rafforzati.
+- tema chiaro/scuro/sistema e controlli accessibilità rafforzati;
+- API v1 sola lettura con OpenAPI, paginazione/filtri, scope, scadenza token, revoca e rate limit; report aggregati e webhook HTTPS firmati HMAC con coda/retry e payload minimi;
+- archivio backup unico con contenuto allegati gestionali verificato, verifica archivio senza ripristino, registro operazioni, politica retention/RPO/RTO e postura sicurezza/hosting;
+- ricerca globale limitata a tenant/ruolo/visibilità, scadenze in dashboard, breadcrumb e aree tematiche rafforzate;
+- matrice normativa con registro fonti datato, ID requisito, stati, responsabilità e criteri di accettazione per area.
 
 ## 0.4.1
 
