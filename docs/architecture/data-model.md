@@ -47,7 +47,8 @@ Ogni risorsa scolastica contiene `tenant_id` e relazioni composte che includono 
 - `platform_roles(identity_id, role, created_at)`: ruoli globali; attualmente `superadmin`. Separata dalle membership tenant.
 - `tenants.status`: `active`, `suspended`, `archived`.
 - `tenants.is_demo`: distingue scuole demo rimovibili dalle scuole reali.
-- `tenants.levels`, `tenants.campuses`, `tenants.updated_at`: ordini/plessi essenziali e ultimo aggiornamento.
+- `tenant_levels`: percorsi presenti nell’istituto come relazioni strutturate; `tenants.levels` e `tenants.campuses` restano riepiloghi compatibili generati dalle relazioni.
+- `campuses.is_primary`: un solo plesso principale per istituzione, garantito anche da chiave univoca su colonna generata; cambio registrato in storico/audit.
 - `identities.is_demo`: account dimostrativi rimovibili solo se senza membership residue e senza ruolo piattaforma.
 
 Backup completo e restore includono `platform_roles` e le nuove colonne, con whitelist tabelle/colonne. Restore di backup con schema precedente: le colonne mancanti usano i default e la migrazione successiva promuove/ricrea il superadmin in modo controllato.
