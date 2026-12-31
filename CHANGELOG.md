@@ -2,7 +2,9 @@
 
 Tutte le modifiche rilevanti di Jisshi sono documentate qui e nelle release GitHub.
 
-## Non rilasciato
+## 0.5.0
+
+- include la linea 0.4.1 non pubblicata separatamente: fonti ministeriali con avanzamento automatico, Aggiorna tutto, consultazione superadmin e automazione notturna;
 
 - Gestioni: workflow sequenziali, collegamenti strutturati, campi specifici per area, dettaglio record, partecipanti, presa visione/firma elettronica semplice, allegati protetti con checksum e storico eventi;
 - area libri di testo, biblioteca e comodato;
