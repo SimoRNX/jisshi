@@ -136,6 +136,10 @@ function schema_sql(array $config): array {
         "CREATE TABLE IF NOT EXISTS {$t('module_attachments')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, record_id BIGINT UNSIGNED NOT NULL, original_name VARCHAR(255) NOT NULL, stored_name VARCHAR(120) NOT NULL UNIQUE, mime_type VARCHAR(120) NOT NULL, size_bytes BIGINT UNSIGNED NOT NULL, sha256 CHAR(64) NOT NULL, classification VARCHAR(40) NOT NULL DEFAULT 'internal', retention_until DATE NULL, created_by BIGINT UNSIGNED NULL, created_at DATETIME NOT NULL, KEY idx_module_attachment_record (tenant_id,record_id), KEY idx_module_attachment_retention (tenant_id,retention_until)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('identity_mfa')} (identity_id BIGINT UNSIGNED PRIMARY KEY, secret_encrypted TEXT NOT NULL, enabled TINYINT(1) NOT NULL DEFAULT 0, created_at DATETIME NOT NULL, updated_at DATETIME NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('api_tokens')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NOT NULL, name VARCHAR(120) NOT NULL, token_hash CHAR(64) NOT NULL UNIQUE, scopes VARCHAR(255) NOT NULL DEFAULT 'read', status VARCHAR(30) NOT NULL DEFAULT 'active', last_used_at DATETIME NULL, created_by BIGINT UNSIGNED NULL, created_at DATETIME NOT NULL, KEY idx_api_tenant (tenant_id,status)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS {$t('identity_sessions')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, identity_id BIGINT UNSIGNED NOT NULL, session_hash CHAR(64) NOT NULL UNIQUE, device_label VARCHAR(80) NOT NULL, ip_hash CHAR(64) NOT NULL, user_agent_hash CHAR(64) NOT NULL, created_at DATETIME NOT NULL, last_seen_at DATETIME NOT NULL, revoked_at DATETIME NULL, KEY idx_identity_session (identity_id,revoked_at,last_seen_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS {$t('identity_recovery_codes')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, identity_id BIGINT UNSIGNED NOT NULL, code_hash CHAR(64) NOT NULL, created_at DATETIME NOT NULL, used_at DATETIME NULL, UNIQUE KEY uq_recovery_code (identity_id,code_hash), KEY idx_recovery_identity (identity_id,used_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS {$t('webauthn_credentials')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, identity_id BIGINT UNSIGNED NOT NULL, credential_id VARCHAR(512) NOT NULL UNIQUE, user_handle VARCHAR(128) NOT NULL, public_key_pem TEXT NOT NULL, algorithm INT NOT NULL, sign_count BIGINT UNSIGNED NOT NULL DEFAULT 0, device_label VARCHAR(120) NOT NULL DEFAULT 'Passkey', created_at DATETIME NOT NULL, last_used_at DATETIME NULL, revoked_at DATETIME NULL, KEY idx_webauthn_identity (identity_id,revoked_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        "CREATE TABLE IF NOT EXISTS {$t('push_subscriptions')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, identity_id BIGINT UNSIGNED NOT NULL, endpoint_hash CHAR(64) NOT NULL UNIQUE, endpoint TEXT NOT NULL, p256dh VARCHAR(255) NOT NULL, auth VARCHAR(255) NOT NULL, device_label VARCHAR(120) NOT NULL DEFAULT 'Dispositivo', created_at DATETIME NOT NULL, last_seen_at DATETIME NOT NULL, revoked_at DATETIME NULL, KEY idx_push_identity (identity_id,revoked_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
         "CREATE TABLE IF NOT EXISTS {$t('audit')} (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNSIGNED NULL, identity_id BIGINT UNSIGNED NULL, action VARCHAR(120) NOT NULL, details TEXT NULL, created_at DATETIME NOT NULL, KEY idx_audit_tenant (tenant_id, created_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
     ];
 }
@@ -739,7 +743,7 @@ function layout(string $title, string $body, ?array $user = null, ?array $member
     }
     echo '<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
         . '<title>'.h($title).' · Jisshi</title><meta name="description" content="Piattaforma scolastica open source per registro elettronico e servizi per istituzioni scolastiche.">'
-        . '<link rel="manifest" href="?route=manifest"><meta name="theme-color" content="#101c2e">'
+        . '<link rel="manifest" href="?route=manifest"><meta name="theme-color" content="#101c2e"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Jisshi"><link rel="icon" href="public/assets/icons/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="?route=pwa_icon&size=180">'
         . '<link href="public/assets/vendor/bootstrap/css/bootstrap.min.css?v='.JISSHI_VERSION.'" rel="stylesheet">'
         . '<link href="public/assets/css/jisshi.css?v='.JISSHI_VERSION.'" rel="stylesheet"></head><body class="'.$bodyClass.'">'
         . '<a class="skip-link" href="#contenuto">Vai al contenuto</a>'
@@ -883,6 +887,11 @@ function handle_install(): void {
 
 function current_user(PDO $pdo, array $config): ?array {
     if (empty($_SESSION['identity_id'])) return null;
+    if(!empty($_SESSION['session_record_id'])){
+        $sess=fetch_one($pdo,'SELECT revoked_at,last_seen_at FROM '.table($config,'identity_sessions').' WHERE id=? AND identity_id=?',[(int)$_SESSION['session_record_id'],(int)$_SESSION['identity_id']]);
+        if(!$sess||!empty($sess['revoked_at'])){unset($_SESSION['identity_id'],$_SESSION['session_record_id']);return null;}
+        if(strtotime((string)$sess['last_seen_at'])<time()-300)execute_sql($pdo,'UPDATE '.table($config,'identity_sessions').' SET last_seen_at=? WHERE id=?',[now(),(int)$_SESSION['session_record_id']]);
+    }
     $stmt = $pdo->prepare('SELECT id,email,name FROM ' . table($config, 'identities') . ' WHERE id=?');
     $stmt->execute([(int)$_SESSION['identity_id']]);
     return $stmt->fetch() ?: null;
@@ -935,9 +944,9 @@ function login_page(string $error = '', bool $demoEnabled = false): void {
         . ($error ? '<div class="alert error" role="alert">'.h($error).'</div>' : '') . flash_html()
         . '<form method="post" class="auth-form">'.csrf_field().'<input type="hidden" name="action" value="login">'
         . '<label>Email<input name="email" type="email" required autocomplete="email" inputmode="email"></label>'
-        .  '<label>Password<input id="login-password" name="password" type="password" required autocomplete="current-password"></label><label>Codice MFA se attivo<input name="mfa_code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}"></label>'
+        .  '<label>Password<input id="login-password" name="password" type="password" required autocomplete="current-password"></label><label>Codice MFA o recupero se attivo<input name="mfa_code" autocomplete="one-time-code"></label>'
         . '<button class="btn secondary" type="button" data-password-toggle="login-password" aria-pressed="false">Mostra</button>'
-        . '<button class="btn primary" type="submit">Accedi</button></form>'
+        . '<button class="btn primary" type="submit">Accedi</button></form><button class="btn secondary mt-3" type="button" data-passkey-login data-csrf="'.h(csrf_token()).'">Accedi con passkey</button><p class="muted" data-passkey-status role="status" aria-live="polite"></p>'
         . ($demoEnabled ? '<div class="demo mt-4"><strong>Account demo — solo dati inventati</strong><br>admin@jisshi.local · docente@jisshi.local<br>genitore@jisshi.local · studente@jisshi.local<br>Password: <code>JisshiDemo2026!</code></div>' : '')
         . '</section></div></section></div>';
     layout('Accedi', $body);
@@ -2699,14 +2708,101 @@ function modules_page(PDO $pdo,array $config,array $user,array $context): string
 function totp_code(string $secret,int $time): string { $key='';$alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';$buffer=0;$bits=0;foreach(str_split(strtoupper($secret)) as $c){$pos=strpos($alphabet,$c);if($pos===false)continue;$buffer=($buffer<<5)|$pos;$bits+=5;if($bits>=8){$bits-=8;$key.=chr(($buffer>>$bits)&255);}}$counter=pack('J',intdiv($time,30));$hash=hash_hmac('sha1',$counter,$key,true);$offset=ord($hash[19])&15;$code=((ord($hash[$offset])&127)<<24)|((ord($hash[$offset+1])&255)<<16)|((ord($hash[$offset+2])&255)<<8)|(ord($hash[$offset+3])&255);return str_pad((string)($code%1000000),6,'0',STR_PAD_LEFT); }
 function totp_verify(string $secret,string $code): bool { foreach([-30,0,30] as $d)if(hash_equals(totp_code($secret,time()+$d),trim($code)))return true;return false; }
 function mfa_secret(PDO $pdo,array $config,int $identityId): ?array { $row=fetch_one($pdo,'SELECT * FROM '.table($config,'identity_mfa').' WHERE identity_id=?',[$identityId]);if(!$row)return null;$data=json_decode((string)$row['secret_encrypted'],true);$plain=is_array($data)?openssl_decrypt(base64_decode((string)$data['ciphertext']),'aes-256-gcm',integration_crypt_key($config),OPENSSL_RAW_DATA,base64_decode((string)$data['iv']),base64_decode((string)$data['tag'])):false;return ['secret'=>$plain===false?'':$plain,'enabled'=>(int)$row['enabled']]; }
-function security_page(PDO $pdo,array $config,array $user,array $context): string { $mfa=mfa_secret($pdo,$config,(int)$user['id']);$pending=(string)($_SESSION['mfa_pending_secret']??'');
- $body=page_header($context,'Sicurezza account','MFA TOTP · '.$context['tenant_name']).'<section class="section"><h2>Autenticazione a più fattori</h2><p>Stato: <strong>'.($mfa&&$mfa['enabled']?'MFA attiva':'MFA non attiva').'</strong>. Passkey/WebAuthn richiede verifica browser e dominio HTTPS e resta tracciata come evoluzione; TOTP è disponibile ora.</p>';
- if($pending)$body.='<div class="alert info">Segreto TOTP da inserire nell’app autenticatore: <code>'.h($pending).'</code><form method="post" class="inline-form mt-3">'.csrf_field().'<input type="hidden" name="action" value="enable_mfa"><label>Codice a 6 cifre<input name="mfa_code" required pattern="[0-9]{6}" inputmode="numeric"></label><button class="btn primary">Attiva MFA</button></form></div>';
+function b64url_encode(string $bin): string { return rtrim(strtr(base64_encode($bin),'+/','-_'),'='); }
+function b64url_decode(string $value): string { $value=strtr($value,'-_','+/');$pad=strlen($value)%4;if($pad)$value.=str_repeat('=',4-$pad);$out=base64_decode($value,true);if($out===false)throw new ValidationException('Codifica non valida.');return $out; }
+function request_origin(): string { $host=(string)($_SERVER['HTTP_HOST']??'localhost');return (is_https()?'https':'http').'://'.$host; }
+function request_rp_id(): string { return preg_replace('/:\d+$/','',(string)($_SERVER['HTTP_HOST']??'localhost')); }
+function cbor_decode(string $bin,int &$offset=0): mixed {
+ if($offset>=strlen($bin))throw new ValidationException('CBOR non valido.');
+ $first=ord($bin[$offset++]);$major=$first>>5;$minor=$first&31;
+ $read=function(int $n)use($bin,&$offset): int { if($offset+$n>strlen($bin))throw new ValidationException('CBOR non valido.');$v=0;for($i=0;$i<$n;$i++)$v=($v<<8)|ord($bin[$offset++]);return $v; };
+ $length=match(true){$minor<24=>$minor,$minor===24=>$read(1),$minor===25=>$read(2),$minor===26=>$read(4),$minor===27=>$read(8),default=>throw new ValidationException('CBOR non supportato.')};
+ if($major===0)return $length;
+ if($major===1)return -1-$length;
+ if($major===2||$major===3){if($offset+$length>strlen($bin))throw new ValidationException('CBOR non valido.');$v=substr($bin,$offset,$length);$offset+=$length;return $v;}
+ if($major===4){$a=[];for($i=0;$i<$length;$i++)$a[]=cbor_decode($bin,$offset);return $a;}
+ if($major===5){$a=[];for($i=0;$i<$length;$i++){$k=cbor_decode($bin,$offset);$a[$k]=cbor_decode($bin,$offset);}return $a;}
+ if($major===7){if($minor===20)return false;if($minor===21)return true;if($minor===22)return null;return $length;}
+ throw new ValidationException('CBOR non supportato.');
+}
+function der_length(int $len): string { if($len<128)return chr($len);$b='';while($len>0){$b=chr($len&255).$b;$len>>=8;}return chr(128|strlen($b)).$b; }
+function der_tlv(int $tag,string $value): string { return chr($tag).der_length(strlen($value)).$value; }
+function der_integer(string $bin): string { $bin=ltrim($bin,"\0");if($bin===''||(ord($bin[0])&128))$bin="\0".$bin;return der_tlv(2,$bin); }
+function cose_key_to_pem(array $key): string {
+ $kty=(int)($key[1]??0);$alg=(int)($key[3]??0);
+ if($kty===2&&$alg===-7){$x=(string)($key[-2]??'');$y=(string)($key[-3]??'');if(strlen($x)!==32||strlen($y)!==32)throw new ValidationException('Chiave passkey EC non valida.');
+  $algId=der_tlv(0x30,der_tlv(6,"\x2a\x86\x48\xce\x3d\x02\x01").der_tlv(6,"\x2a\x86\x48\xce\x3d\x03\x01\x07"));
+  $spki=der_tlv(0x30,$algId.der_tlv(3,"\0\x04".$x.$y));}
+ elseif($kty===3&&$alg===-257){$n=(string)($key[-1]??'');$e=(string)($key[-2]??'');if($n===''||$e==='')throw new ValidationException('Chiave passkey RSA non valida.');
+  $algId=der_tlv(0x30,der_tlv(6,"\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01").der_tlv(5,''));
+  $rsa=der_tlv(0x30,der_integer($n).der_integer($e));$spki=der_tlv(0x30,$algId.der_tlv(3,"\0".$rsa));}
+ else throw new ValidationException('Algoritmo passkey non supportato: usare ES256 o RS256.');
+ return "-----BEGIN PUBLIC KEY-----\n".chunk_split(base64_encode($spki),64,"\n")."-----END PUBLIC KEY-----\n";
+}
+function webauthn_parse_auth_data(string $authData): array {
+ if(strlen($authData)<37)throw new ValidationException('Dati autenticatore non validi.');
+ $rpHash=substr($authData,0,32);$flags=ord($authData[32]);$signCount=unpack('N',substr($authData,33,4))[1];
+ if(!hash_equals(hash('sha256',request_rp_id(),true),$rpHash))throw new ValidationException('Passkey non valida per questo dominio.');
+ if(!($flags&1))throw new ValidationException('Presenza utente passkey non verificata.');
+ $result=['flags'=>$flags,'sign_count'=>$signCount,'credential_id'=>null,'public_key_pem'=>null,'algorithm'=>null];
+ if($flags&64){if(strlen($authData)<55)throw new ValidationException('Dati registrazione passkey non validi.');$credLen=unpack('n',substr($authData,53,2))[1];$offset=55;
+  if($offset+$credLen>strlen($authData))throw new ValidationException('Credenziale passkey non valida.');
+  $result['credential_id']=substr($authData,$offset,$credLen);$offset+=$credLen;$key=cbor_decode($authData,$offset);
+  if(!is_array($key))throw new ValidationException('Chiave passkey non valida.');
+  $result['public_key_pem']=cose_key_to_pem($key);$result['algorithm']=(int)($key[3]??0);}
+ return $result;
+}
+function webauthn_verify_client_data(string $json,string $type,string $challenge): void {
+ $data=json_decode($json,true);if(!is_array($data)||($data['type']??'')!==$type)throw new ValidationException('Risposta passkey non valida.');
+ if(!hash_equals($challenge,(string)($data['challenge']??'')))throw new ValidationException('Sfida passkey scaduta o non valida.');
+ if(($data['origin']??'')!==request_origin())throw new ValidationException('Origine passkey non valida.');
+}
+function identity_session_record(PDO $pdo,array $config,int $identityId): int {
+ $ua=(string)($_SERVER['HTTP_USER_AGENT']??'');$label=preg_match('/iPhone|iPad/',$ua)?'Dispositivo Apple':(preg_match('/Android/',$ua)?'Dispositivo Android':(preg_match('/Windows/',$ua)?'Computer Windows':(preg_match('/Macintosh/',$ua)?'Computer Mac':'Browser')));
+ execute_sql($pdo,'INSERT INTO '.table($config,'identity_sessions').' (identity_id,session_hash,device_label,ip_hash,user_agent_hash,created_at,last_seen_at) VALUES (?,?,?,?,?,?,?)',[$identityId,hash('sha256',session_id()),$label,hash('sha256',(string)($_SERVER['REMOTE_ADDR']??'')),hash('sha256',$ua),now(),now()]);
+ return (int)$pdo->lastInsertId();
+}
+function recovery_code_consume(PDO $pdo,array $config,int $identityId,string $code): bool {
+ $normalized=strtoupper(preg_replace('/[^A-Z0-9]/','',$code));if(strlen($normalized)<10)return false;
+ $row=fetch_one($pdo,'SELECT id FROM '.table($config,'identity_recovery_codes').' WHERE identity_id=? AND code_hash=? AND used_at IS NULL',[$identityId,hash('sha256',$normalized)]);
+ if(!$row)return false;execute_sql($pdo,'UPDATE '.table($config,'identity_recovery_codes').' SET used_at=? WHERE id=?',[now(),(int)$row['id']]);return true;
+}
+function vapid_public_key(PDO $pdo,array $config): string {
+ $public=setting($pdo,$config,'vapid_public_key');if($public)return $public;
+ $key=openssl_pkey_new(['private_key_type'=>OPENSSL_KEYTYPE_EC,'curve_name'=>'prime256v1']);if(!$key)return '';
+ $details=openssl_pkey_get_details($key);$x=str_pad($details['ec']['x'],32,"\0",STR_PAD_LEFT);$y=str_pad($details['ec']['y'],32,"\0",STR_PAD_LEFT);$public=b64url_encode("\x04".$x.$y);
+ openssl_pkey_export($key,$private);$iv=random_bytes(12);$tag='';$cipher=openssl_encrypt($private,'aes-256-gcm',integration_crypt_key($config),OPENSSL_RAW_DATA,$iv,$tag);
+ setting($pdo,$config,'vapid_public_key',$public);setting($pdo,$config,'vapid_private_key_encrypted',json_encode(['iv'=>base64_encode($iv),'tag'=>base64_encode($tag),'ciphertext'=>base64_encode($cipher)]));
+ return $public;
+}
+function security_page(PDO $pdo,array $config,array $user,array $context): string {
+ $mfa=mfa_secret($pdo,$config,(int)$user['id']);$pending=(string)($_SESSION['mfa_pending_secret']??'');
+ $body=page_header($context,'Sicurezza account','Identità, dispositivi e accessibilità · '.$context['tenant_name']);
+ $body.='<nav class="subnav" aria-label="Sezioni sicurezza"><a href="#mfa">MFA</a><a href="#passkey">Passkey</a><a href="#recupero">Recupero</a><a href="#sessioni">Sessioni</a><a href="#notifiche">Notifiche</a><a href="#accessibilita">Accessibilità</a></nav>';
+ $body.='<section class="section" id="mfa"><h2>Autenticazione a più fattori</h2><p>Stato: <strong>'.($mfa&&$mfa['enabled']?'MFA TOTP attiva':'MFA TOTP non attiva').'</strong>. Il segreto è cifrato e il codice è richiesto al login.</p>';
+ if($pending)$body.='<div class="alert info">Segreto TOTP da inserire nell’app autenticatore: <code>'.h($pending).'</code><form method="post" class="inline-form mt-3">'.csrf_field().'<input type="hidden" name="action" value="enable_mfa"><label>Codice a 6 cifre<input name="mfa_code" required pattern="[0-9]{6}" inputmode="numeric" autocomplete="one-time-code"></label><button class="btn primary">Attiva MFA</button></form></div>';
  $body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="setup_mfa"><button class="btn secondary">Genera segreto MFA</button></form>';
- if($mfa&&$mfa['enabled'])$body.=' <form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="disable_mfa"><label>Codice MFA<input name="mfa_code" required pattern="[0-9]{6}"></label><button class="btn danger">Disattiva MFA</button></form>';
- return $body.'</section>'; }
-
-
+ if($mfa&&$mfa['enabled'])$body.=' <form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="disable_mfa"><label>Codice MFA<input name="mfa_code" required pattern="[0-9]{6}" autocomplete="one-time-code"></label><button class="btn danger">Disattiva MFA</button></form>';
+ $body.='</section>';
+ $passkeys=fetch_all($pdo,'SELECT * FROM '.table($config,'webauthn_credentials').' WHERE identity_id=? AND revoked_at IS NULL ORDER BY created_at DESC',[(int)$user['id']]);
+ $body.='<section class="section" id="passkey"><h2>Passkey / WebAuthn</h2><p>Accesso con biometria o PIN del dispositivo, senza password. Richiede browser compatibile e contesto sicuro HTTPS, salvo ambiente locale di test. La chiave privata resta sul dispositivo.</p><div class="table-wrap"><table><thead><tr><th>Dispositivo</th><th>Creata</th><th>Ultimo uso</th><th>Azione</th></tr></thead><tbody>';
+ foreach($passkeys as $pk)$body.='<tr><td>'.h($pk['device_label']).'</td><td>'.h($pk['created_at']).'</td><td>'.h($pk['last_used_at']??'—').'</td><td><form method="post">'.csrf_field().'<input type="hidden" name="action" value="revoke_passkey"><input type="hidden" name="credential_id" value="'.(int)$pk['id'].'"><button class="btn danger">Revoca</button></form></td></tr>';
+ if(!$passkeys)$body.='<tr><td colspan="4">Nessuna passkey registrata.</td></tr>';
+ $body.='</tbody></table></div><div class="inline-form mt-3"><label>Nome dispositivo<input id="passkey-label" value="Dispositivo personale" maxlength="120"></label><button class="btn primary" type="button" data-passkey-register data-csrf="'.h(csrf_token()).'">Registra passkey</button></div><p class="muted" data-passkey-status role="status" aria-live="polite"></p></section>';
+ $recoveryCount=(int)(fetch_one($pdo,'SELECT COUNT(*) c FROM '.table($config,'identity_recovery_codes').' WHERE identity_id=? AND used_at IS NULL',[(int)$user['id']])['c']??0);
+ $body.='<section class="section" id="recupero"><h2>Codici di recupero</h2><p>Codici monouso disponibili: <strong>'.$recoveryCount.'</strong>. Conserva i codici fuori dal dispositivo. Generarne di nuovi invalida i precedenti.</p>';
+ if(!empty($_SESSION['recovery_codes_once'])){$body.='<div class="alert info"><strong>Codici da conservare ora:</strong><br><code>'.h(implode(' · ',$_SESSION['recovery_codes_once'])).'</code></div>';unset($_SESSION['recovery_codes_once']);}
+ $body.='<form method="post" class="inline-form">'.csrf_field().'<input type="hidden" name="action" value="generate_recovery_codes"><label>Password attuale<input type="password" name="current_password" required autocomplete="current-password"></label><button class="btn secondary">Genera 10 codici</button></form><p class="muted">Al login, se MFA è attiva, un codice di recupero può sostituire il codice TOTP una sola volta. Per password dimenticata senza codici, la segreteria può emettere un nuovo invito monouso dopo verifica identità.</p></section>';
+ $sessions=fetch_all($pdo,'SELECT * FROM '.table($config,'identity_sessions').' WHERE identity_id=? AND revoked_at IS NULL ORDER BY last_seen_at DESC LIMIT 20',[(int)$user['id']]);
+ $body.='<section class="section" id="sessioni"><h2>Sessioni e dispositivi</h2><div class="table-wrap"><table><thead><tr><th>Dispositivo</th><th>Accesso</th><th>Ultima attività</th><th>Azione</th></tr></thead><tbody>';
+ foreach($sessions as $sess){$current=hash_equals((string)$sess['session_hash'],hash('sha256',session_id()));$body.='<tr><td>'.h($sess['device_label']).($current?' <span class="pill">Questa sessione</span>':'').'</td><td>'.h($sess['created_at']).'</td><td>'.h($sess['last_seen_at']).'</td><td>'.($current?'':'<form method="post">'.csrf_field().'<input type="hidden" name="action" value="revoke_session"><input type="hidden" name="session_id" value="'.(int)$sess['id'].'"><button class="btn danger">Revoca</button></form>').'</td></tr>';}
+ if(!$sessions)$body.='<tr><td colspan="4">Nessuna sessione registrata.</td></tr>';
+ $body.='</tbody></table></div><form method="post" class="mt-3">'.csrf_field().'<input type="hidden" name="action" value="revoke_other_sessions"><button class="btn secondary">Revoca tutte le altre sessioni</button></form></section>';
+ $pushCount=(int)(fetch_one($pdo,'SELECT COUNT(*) c FROM '.table($config,'push_subscriptions').' WHERE identity_id=? AND revoked_at IS NULL',[(int)$user['id']])['c']??0);
+ $body.='<section class="section" id="notifiche"><h2>App installabile e notifiche</h2><p>Installa Jisshi dal browser per accesso rapido multi-scuola. Offline sono disponibili solo interfaccia e risorse locali: dati scolastici autenticati non vengono memorizzati nella cache. Notifiche predisposte su '.$pushCount.' dispositivo/i, con testi generici senza voti, note o dati sanitari in schermata di blocco.</p><div class="action-row"><button class="btn secondary" type="button" data-install-app hidden>Installa app</button><button class="btn secondary" type="button" data-push-subscribe data-csrf="'.h(csrf_token()).'" data-vapid="'.h(vapid_public_key($pdo,$config)).'">Attiva notifiche su questo dispositivo</button><button class="btn secondary" type="button" data-push-test>Prova notifica locale</button></div><p class="muted" data-pwa-status role="status" aria-live="polite"></p></section>';
+ $body.='<section class="section" id="accessibilita"><h2>Accessibilità e tema</h2><p>Interfaccia progettata per tastiera, focus visibile, contrasto, riduzione movimento e target touch adeguati. La verifica con tecnologie assistive resta parte del processo di validazione.</p><div class="inline-form"><label>Tema<select data-theme-select><option value="auto">Sistema</option><option value="light">Chiaro</option><option value="dark">Scuro</option></select></label></div></section>';
+ return $body;
+}
 
 function reference_record_filters(array $src): array {
     $f=[
@@ -3962,6 +4058,21 @@ function handle_action(PDO $pdo, array $config, array $user, array $context): vo
                 unset($_SESSION['mfa_pending_secret']);audit($pdo,$config,$tenant,(int)$user['id'],'mfa_enabled','');flash('MFA attiva.');redirect('?page=security');}
             case 'disable_mfa':{ $mfa=mfa_secret($pdo,$config,(int)$user['id']);if(!$mfa||!totp_verify($mfa['secret'],(string)($_POST['mfa_code']??'')))throw new ValidationException('Codice MFA non valido.');
                 execute_sql($pdo,'UPDATE '.table($config,'identity_mfa').' SET enabled=0,updated_at=? WHERE identity_id=?',[now(),(int)$user['id']]);audit($pdo,$config,$tenant,(int)$user['id'],'mfa_disabled','');flash('MFA disattivata.');redirect('?page=security');}
+            case 'generate_recovery_codes':{
+                $identity=fetch_one($pdo,'SELECT password_hash FROM '.table($config,'identities').' WHERE id=?',[(int)$user['id']]);
+                if(!$identity||!password_verify((string)($_POST['current_password']??''),(string)$identity['password_hash']))throw new ValidationException('Password attuale non corretta.');
+                $codes=[];$pdo->beginTransaction();execute_sql($pdo,'DELETE FROM '.table($config,'identity_recovery_codes').' WHERE identity_id=?',[(int)$user['id']]);
+                for($i=0;$i<10;$i++){$raw=strtoupper(bin2hex(random_bytes(5)));$code=substr($raw,0,5).'-'.substr($raw,5,5);$codes[]=$code;execute_sql($pdo,'INSERT INTO '.table($config,'identity_recovery_codes').' (identity_id,code_hash,created_at) VALUES (?,?,?)',[(int)$user['id'],hash('sha256',$raw),now()]);}
+                $pdo->commit();$_SESSION['recovery_codes_once']=$codes;audit($pdo,$config,$tenant,(int)$user['id'],'recovery_codes_generated','');flash('Codici di recupero generati.');redirect('?page=security#recupero');}
+            case 'revoke_session':{
+                execute_sql($pdo,'UPDATE '.table($config,'identity_sessions').' SET revoked_at=? WHERE id=? AND identity_id=? AND session_hash<>?',[now(),(int)($_POST['session_id']??0),(int)$user['id'],hash('sha256',session_id())]);
+                audit($pdo,$config,$tenant,(int)$user['id'],'session_revoked','');flash('Sessione revocata.');redirect('?page=security#sessioni');}
+            case 'revoke_other_sessions':{
+                execute_sql($pdo,'UPDATE '.table($config,'identity_sessions').' SET revoked_at=? WHERE identity_id=? AND revoked_at IS NULL AND session_hash<>?',[now(),(int)$user['id'],hash('sha256',session_id())]);
+                audit($pdo,$config,$tenant,(int)$user['id'],'other_sessions_revoked','');flash('Altre sessioni revocate.');redirect('?page=security#sessioni');}
+            case 'revoke_passkey':{
+                execute_sql($pdo,'UPDATE '.table($config,'webauthn_credentials').' SET revoked_at=? WHERE id=? AND identity_id=?',[now(),(int)($_POST['credential_id']??0),(int)$user['id']]);
+                audit($pdo,$config,$tenant,(int)$user['id'],'passkey_revoked','');flash('Passkey revocata.');redirect('?page=security#passkey');}
             case 'create_api_token':{ if(!in_array($context['role'],['admin','secretary'],true))throw new ValidationException('Token API riservati ad amministrazione e segreteria.');
                 $raw=bin2hex(random_bytes(32));execute_sql($pdo,'INSERT INTO '.table($config,'api_tokens').' (tenant_id,name,token_hash,scopes,status,created_by,created_at) VALUES (?,?,?,?,?,?,?)',[$tenant,trim((string)($_POST['name']??'API'))?:'API',hash('sha256',$raw),in_array($_POST['scopes']??'',['read','read,reports'],true)?$_POST['scopes']:'read','active',(int)$user['id'],now()]);
                 $_SESSION['api_token_once']=$raw;audit($pdo,$config,$tenant,(int)$user['id'],'api_token_created','');flash('Token API creato: copialo ora, non verrà mostrato di nuovo: '.$raw);redirect('?page=modules&module=report');}
@@ -4301,15 +4412,54 @@ if(!empty($_SESSION['identity_id'])){
     }
 }
 
+
+function pwa_png(int $size,bool $maskable): string {
+    $raw='';$pad=(int)($size*($maskable?0.2:0.1));
+    for($y=0;$y<$size;$y++){$raw.="\0";for($x=0;$x<$size;$x++){
+        $inSquare=$x>=$pad&&$x<$size-$pad&&$y>=$pad&&$y<$size-$pad;
+        $u=$x/$size;$v=$y/$size;
+        $isJ=($u>=0.58&&$u<=0.72&&$v>=0.28&&$v<=0.68)||($u>=0.36&&$u<=0.72&&$v>=0.62&&$v<=0.76)||($u>=0.36&&$u<=0.5&&$v>=0.5&&$v<=0.76);
+        $raw.=$isJ?"\xff\xff\xff":($inSquare?"\x25\x63\xeb":"\x10\x1c\x2e");
+    }}
+    $chunk=function(string $type,string $data): string { return pack('N',strlen($data)).$type.$data.pack('N',crc32($type.$data)); };
+    return "\x89PNG\r\n\x1a\n".$chunk('IHDR',pack('NNCCCCC',$size,$size,8,2,0,0,0)).$chunk('IDAT',gzcompress($raw,9)).$chunk('IEND','');
+}
 $route=(string)($_GET['route']??'');
 if($route==='manifest'){
-    header('Content-Type: application/manifest+json; charset=utf-8');
-    echo json_encode(['name'=>'Jisshi','short_name'=>'Jisshi','start_url'=>'?page=dashboard','display'=>'standalone','background_color'=>'#f3f5f8','theme_color'=>'#101c2e','icons'=>[]]);
+    header('Content-Type: application/manifest+json; charset=utf-8');header('Cache-Control: public, max-age=3600');
+    echo json_encode(['name'=>'Jisshi','short_name'=>'Jisshi','description'=>'Registro elettronico e servizi scolastici multi-scuola','id'=>'./?page=dashboard','start_url'=>'./?page=dashboard','scope'=>'./','display'=>'standalone','orientation'=>'any','background_color'=>'#f3f5f8','theme_color'=>'#101c2e','lang'=>'it','icons'=>[
+      ['src'=>'?route=pwa_icon&size=192','sizes'=>'192x192','type'=>'image/png','purpose'=>'any'],
+      ['src'=>'?route=pwa_icon&size=512','sizes'=>'512x512','type'=>'image/png','purpose'=>'any'],
+      ['src'=>'?route=pwa_icon&size=512&maskable=1','sizes'=>'512x512','type'=>'image/png','purpose'=>'maskable'],
+      ['src'=>'public/assets/icons/icon.svg','sizes'=>'any','type'=>'image/svg+xml','purpose'=>'any'],
+    ],'shortcuts'=>[
+      ['name'=>'Oggi','url'=>'./?page=dashboard','icons'=>[['src'=>'?route=pwa_icon&size=192','sizes'=>'192x192']]],
+      ['name'=>'Gestioni','url'=>'./?page=modules','icons'=>[['src'=>'?route=pwa_icon&size=192','sizes'=>'192x192']]],
+      ['name'=>'Sicurezza','url'=>'./?page=security','icons'=>[['src'=>'?route=pwa_icon&size=192','sizes'=>'192x192']]],
+    ]],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
     exit;
 }
+if($route==='pwa_icon'){
+    $size=in_array((int)($_GET['size']??192),[180,192,512],true)?(int)$_GET['size']:192;$maskable=!empty($_GET['maskable']);
+    header('Content-Type: image/png');header('Cache-Control: public, max-age=604800, immutable');echo pwa_png($size,$maskable);exit;
+}
+if($route==='offline'){
+    header('Content-Type: text/html; charset=utf-8');header('Cache-Control: public, max-age=3600');
+    echo '<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline · Jisshi</title><link href="public/assets/css/jisshi.css?v='.JISSHI_VERSION.'" rel="stylesheet"></head><body><main class="install-wrap" id="contenuto"><section class="card panel"><div class="brand"><span class="mark" aria-hidden="true">J</span><span>Jisshi</span></div><h1>Sei offline</h1><p class="lead">Per proteggere i dati scolastici, Jisshi non memorizza pagine autenticate nella cache. Controlla la connessione e riprova.</p><p><a class="btn primary" href="?page=dashboard">Riprova</a></p></section></main></body></html>';exit;
+}
 if($route==='sw.js'){
-    header('Content-Type: application/javascript; charset=utf-8');
-    echo "self.addEventListener('fetch',e=>{e.respondWith(fetch(e.request).catch(()=>new Response('Jisshi non è raggiungibile. Controlla la connessione.',{headers:{'Content-Type':'text/plain; charset=utf-8'}})))});";
+    header('Content-Type: application/javascript; charset=utf-8');header('Cache-Control: no-cache');header('Service-Worker-Allowed: ./');
+    $assets=['?route=offline','public/assets/css/jisshi.css?v='.JISSHI_VERSION,'public/assets/js/jisshi.js?v='.JISSHI_VERSION,'public/assets/vendor/bootstrap/css/bootstrap.min.css?v='.JISSHI_VERSION,'public/assets/vendor/bootstrap/js/bootstrap.bundle.min.js?v='.JISSHI_VERSION,'public/assets/vendor/bootstrap-icons/bootstrap-icons.svg?v='.JISSHI_VERSION,'public/assets/icons/icon.svg'];
+    echo 'const VERSION='.json_encode(JISSHI_VERSION).';const CACHE="jisshi-static-"+VERSION;const ASSETS='.json_encode($assets).';'
+      .'self.addEventListener("install",e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting()))});'
+      .'self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith("jisshi-static-")&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});'
+      .'self.addEventListener("message",e=>{if(e.data&&e.data.type==="SKIP_WAITING")self.skipWaiting()});'
+      .'self.addEventListener("fetch",e=>{const req=e.request;if(req.method!=="GET")return;const url=new URL(req.url);if(url.origin!==self.location.origin)return;'
+      .'if(req.mode==="navigate"){e.respondWith(fetch(req).catch(()=>caches.match("?route=offline")));return;}'
+      .'const isStatic=url.pathname.includes("/public/assets/")||url.searchParams.get("route")==="offline";if(!isStatic)return;'
+      .'e.respondWith(caches.match(req).then(hit=>hit||fetch(req).then(res=>{if(res.ok){const copy=res.clone();caches.open(CACHE).then(c=>c.put(req,copy));}return res;})))});'
+      .'self.addEventListener("push",e=>{let title="Jisshi";let body="Hai un aggiornamento da verificare.";try{const data=e.data?e.data.json():{};if(data.title)title=String(data.title).slice(0,80);if(data.body)body=String(data.body).slice(0,160);}catch(_){}e.waitUntil(self.registration.showNotification(title,{body,icon:"?route=pwa_icon&size=192",badge:"?route=pwa_icon&size=192",data:{url:"?page=dashboard"}}))});'
+      .'self.addEventListener("notificationclick",e=>{e.notification.close();e.waitUntil(clients.matchAll({type:"window",includeUncontrolled:true}).then(list=>{for(const c of list){if("focus" in c)return c.focus();}return clients.openWindow("?page=dashboard");}))});';
     exit;
 }
 
@@ -4326,6 +4476,62 @@ try{$pdo=db($config);}catch(Throwable $e){
 }
 create_schema($pdo,$config);
 
+if(in_array($route,['webauthn_register_options','webauthn_register_verify','webauthn_login_options','webauthn_login_verify','push_subscribe'],true)){
+    header('Content-Type: application/json; charset=utf-8');header('Cache-Control: no-store, private');
+    try{
+        if(($_SERVER['REQUEST_METHOD']??'GET')!=='POST')throw new ValidationException('Metodo non consentito.');
+        if(!hash_equals(csrf_token(),(string)($_SERVER['HTTP_X_CSRF_TOKEN']??''))){http_response_code(419);echo json_encode(['ok'=>false,'error'=>'Sessione scaduta.']);exit;}
+        $input=json_decode((string)file_get_contents('php://input'),true);if(!is_array($input))$input=[];
+        if($route==='webauthn_register_options'){
+            if(empty($_SESSION['identity_id'])){http_response_code(401);echo json_encode(['ok'=>false,'error'=>'Accesso richiesto.']);exit;}
+            $identity=fetch_one($pdo,'SELECT id,email,name FROM '.table($config,'identities').' WHERE id=?',[(int)$_SESSION['identity_id']]);if(!$identity)throw new ValidationException('Account non trovato.');
+            $existing=fetch_all($pdo,'SELECT credential_id,user_handle FROM '.table($config,'webauthn_credentials').' WHERE identity_id=? AND revoked_at IS NULL',[(int)$identity['id']]);
+            $handle=$existing[0]['user_handle']??b64url_encode(random_bytes(32));$_SESSION['webauthn_user_handle']=$handle;
+            $challenge=b64url_encode(random_bytes(32));$_SESSION['webauthn_challenge']=$challenge;$_SESSION['webauthn_challenge_at']=time();
+            echo json_encode(['ok'=>true,'challenge'=>$challenge,'rp'=>['name'=>'Jisshi','id'=>request_rp_id()],'user'=>['id'=>$handle,'name'=>$identity['email'],'displayName'=>$identity['name']],'pubKeyCredParams'=>[['type'=>'public-key','alg'=>-7],['type'=>'public-key','alg'=>-257]],'timeout'=>120000,'attestation'=>'none','authenticatorSelection'=>['residentKey'=>'preferred','requireResidentKey'=>false,'userVerification'=>'preferred'],'excludeCredentials'=>array_map(fn($r)=>['type'=>'public-key','id'=>$r['credential_id']],$existing)]);exit;
+        }
+        if($route==='webauthn_register_verify'){
+            if(empty($_SESSION['identity_id'])||empty($_SESSION['webauthn_challenge'])||time()-(int)($_SESSION['webauthn_challenge_at']??0)>300)throw new ValidationException('Registrazione passkey scaduta.');
+            $clientData=b64url_decode((string)($input['clientDataJSON']??''));webauthn_verify_client_data($clientData,'webauthn.create',(string)$_SESSION['webauthn_challenge']);
+            $attestation=cbor_decode(b64url_decode((string)($input['attestationObject']??'')));
+            if(!is_array($attestation)||($attestation['fmt']??'')!=='none'||empty($attestation['authData']))throw new ValidationException('Attestazione passkey non supportata.');
+            $parsed=webauthn_parse_auth_data((string)$attestation['authData']);if(empty($parsed['credential_id'])||empty($parsed['public_key_pem']))throw new ValidationException('Credenziale passkey incompleta.');
+            $credentialId=b64url_encode((string)$parsed['credential_id']);
+            execute_sql($pdo,'INSERT INTO '.table($config,'webauthn_credentials').' (identity_id,credential_id,user_handle,public_key_pem,algorithm,sign_count,device_label,created_at) VALUES (?,?,?,?,?,?,?,?)',[(int)$_SESSION['identity_id'],$credentialId,(string)($_SESSION['webauthn_user_handle']??b64url_encode(random_bytes(32))),$parsed['public_key_pem'],$parsed['algorithm'],$parsed['sign_count'],mb_substr(trim((string)($input['label']??'Passkey'))?:'Passkey',0,120),now()]);
+            unset($_SESSION['webauthn_challenge'],$_SESSION['webauthn_challenge_at'],$_SESSION['webauthn_user_handle']);
+            audit($pdo,$config,null,(int)$_SESSION['identity_id'],'passkey_registered','');echo json_encode(['ok'=>true]);exit;
+        }
+        if($route==='webauthn_login_options'){
+            $challenge=b64url_encode(random_bytes(32));$_SESSION['webauthn_challenge']=$challenge;$_SESSION['webauthn_challenge_at']=time();
+            echo json_encode(['ok'=>true,'challenge'=>$challenge,'rpId'=>request_rp_id(),'timeout'=>120000,'userVerification'=>'preferred','allowCredentials'=>[]]);exit;
+        }
+        if($route==='webauthn_login_verify'){
+            if(empty($_SESSION['webauthn_challenge'])||time()-(int)($_SESSION['webauthn_challenge_at']??0)>300)throw new ValidationException('Accesso passkey scaduto.');
+            $credentialId=(string)($input['credentialId']??'');
+            $credential=fetch_one($pdo,'SELECT * FROM '.table($config,'webauthn_credentials').' WHERE credential_id=? AND revoked_at IS NULL',[$credentialId]);
+            if(!$credential)throw new ValidationException('Passkey non riconosciuta.');
+            $clientData=b64url_decode((string)($input['clientDataJSON']??''));webauthn_verify_client_data($clientData,'webauthn.get',(string)$_SESSION['webauthn_challenge']);
+            $authData=b64url_decode((string)($input['authenticatorData']??''));$parsed=webauthn_parse_auth_data($authData);
+            $signature=b64url_decode((string)($input['signature']??''));
+            if(openssl_verify($authData.hash('sha256',$clientData,true),$signature,(string)$credential['public_key_pem'],OPENSSL_ALGO_SHA256)!==1)throw new ValidationException('Firma passkey non valida.');
+            if((int)$parsed['sign_count']>0&&(int)$credential['sign_count']>0&&(int)$parsed['sign_count']<=(int)$credential['sign_count'])throw new ValidationException('Contatore passkey non valido.');
+            $identity=fetch_one($pdo,'SELECT * FROM '.table($config,'identities').' WHERE id=? AND status=\'active\'',[(int)$credential['identity_id']]);if(!$identity)throw new ValidationException('Account non attivo.');
+            execute_sql($pdo,'UPDATE '.table($config,'webauthn_credentials').' SET sign_count=?,last_used_at=? WHERE id=?',[(int)$parsed['sign_count'],now(),(int)$credential['id']]);
+            unset($_SESSION['webauthn_challenge'],$_SESSION['webauthn_challenge_at']);
+            session_regenerate_id(true);rotate_csrf();$_SESSION['identity_id']=(int)$identity['id'];$_SESSION['authenticated_at']=time();$_SESSION['last_activity']=time();$_SESSION['session_record_id']=identity_session_record($pdo,$config,(int)$identity['id']);
+            unset($_SESSION['membership_id'],$_SESSION['platform_tenant_id']);$isSuper=is_superadmin($pdo,$config,(int)$identity['id']);$_SESSION['context_mode']=$isSuper?'platform':'tenant';
+            audit($pdo,$config,null,(int)$identity['id'],'passkey_login','');echo json_encode(['ok'=>true,'redirect'=>$isSuper?'?page=platform':'?page=dashboard']);exit;
+        }
+        if($route==='push_subscribe'){
+            if(empty($_SESSION['identity_id'])){http_response_code(401);echo json_encode(['ok'=>false,'error'=>'Accesso richiesto.']);exit;}
+            $endpoint=trim((string)($input['endpoint']??''));$p256dh=trim((string)($input['p256dh']??''));$auth=trim((string)($input['auth']??''));
+            if(!str_starts_with($endpoint,'https://')||strlen($endpoint)>2000||$p256dh===''||$auth==='')throw new ValidationException('Sottoscrizione push non valida.');
+            execute_sql($pdo,'INSERT INTO '.table($config,'push_subscriptions').' (identity_id,endpoint_hash,endpoint,p256dh,auth,device_label,created_at,last_seen_at) VALUES (?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE identity_id=VALUES(identity_id),p256dh=VALUES(p256dh),auth=VALUES(auth),last_seen_at=VALUES(last_seen_at),revoked_at=NULL',[(int)$_SESSION['identity_id'],hash('sha256',$endpoint),$endpoint,mb_substr($p256dh,0,255),mb_substr($auth,0,255),mb_substr(trim((string)($input['label']??'Dispositivo'))?:'Dispositivo',0,120),now(),now()]);
+            audit($pdo,$config,null,(int)$_SESSION['identity_id'],'push_subscribed','');echo json_encode(['ok'=>true]);exit;
+        }
+    }catch(ValidationException $e){http_response_code(422);echo json_encode(['ok'=>false,'error'=>$e->getMessage()],JSON_UNESCAPED_UNICODE);exit;}
+    catch(Throwable $e){error_log('Jisshi identity route failed: '.get_class($e));http_response_code(500);echo json_encode(['ok'=>false,'error'=>'Operazione non riuscita.']);exit;}
+}
 if($route==='api_modules'){
     $auth=(string)($_SERVER['HTTP_AUTHORIZATION']??'');$raw=str_starts_with($auth,'Bearer ')?substr($auth,7):'';
     $token=$raw!==''?fetch_one($pdo,'SELECT * FROM '.table($config,'api_tokens').' WHERE token_hash=? AND status="active"',[hash('sha256',$raw)]):null;
@@ -4371,14 +4577,14 @@ if($_SERVER['REQUEST_METHOD']==='POST'&&($_POST['action']??'')==='login'){
     $ok=$identity && (($identity['status']??'active')==='active') && strlen($password)<=200 && password_verify($password,$hash);
     execute_sql($pdo,'INSERT INTO '.table($config,'login_attempts').' (identifier_hash,ip_hash,success,attempted_at) VALUES (?,?,?,?)',[$identifierHash,$ipHash,$ok?1:0,now()]);
     execute_sql($pdo,'DELETE FROM '.table($config,'login_attempts').' WHERE attempted_at<?',[date('Y-m-d H:i:s',time()-86400)]);
-    if($ok){ $mfa=mfa_secret($pdo,$config,(int)$identity['id']); if($mfa&&$mfa['enabled']&&!totp_verify($mfa['secret'],(string)($_POST['mfa_code']??''))){login_page('Codice MFA mancante o non valido.',$demoEnabled);exit;} }
+    if($ok){ $mfa=mfa_secret($pdo,$config,(int)$identity['id']); if($mfa&&$mfa['enabled']&&!totp_verify($mfa['secret'],(string)($_POST['mfa_code']??''))&&!recovery_code_consume($pdo,$config,(int)$identity['id'],(string)($_POST['mfa_code']??''))){login_page('Codice MFA mancante o non valido.',$demoEnabled);exit;} }
     if($ok){
         if(password_needs_rehash((string)$identity['password_hash'],PASSWORD_DEFAULT)){
             execute_sql($pdo,'UPDATE '.table($config,'identities').' SET password_hash=? WHERE id=?',[password_hash($password,PASSWORD_DEFAULT),(int)$identity['id']]);
         }
         session_regenerate_id(true); rotate_csrf();
         $_SESSION['identity_id']=(int)$identity['id'];
-        $_SESSION['authenticated_at']=time(); $_SESSION['last_activity']=time();
+        $_SESSION['authenticated_at']=time(); $_SESSION['last_activity']=time(); $_SESSION['session_record_id']=identity_session_record($pdo,$config,(int)$identity['id']);
         unset($_SESSION['membership_id'],$_SESSION['platform_tenant_id']);
         $superadmin=is_superadmin($pdo,$config,(int)$identity['id']);
         $_SESSION['context_mode']=$superadmin?'platform':'tenant';

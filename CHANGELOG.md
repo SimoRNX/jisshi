@@ -7,7 +7,10 @@ Tutte le modifiche rilevanti di Jisshi sono documentate qui e nelle release GitH
 - Gestioni: workflow sequenziali, collegamenti strutturati, campi specifici per area, dettaglio record, partecipanti, presa visione/firma elettronica semplice, allegati protetti con checksum e storico eventi;
 - area libri di testo, biblioteca e comodato;
 - visibilità pubblicata limitata a studente/classe autorizzati e inclusione riservata;
-- export CSV gestioni controllato e audit download documenti.
+- export CSV gestioni controllato e audit download documenti;
+- passkey/WebAuthn ES256/RS256 con verifica challenge, origine, dominio, firma e contatore; codici recupero monouso e sessioni revocabili;
+- PWA installabile con manifest, icone locali, scorciatoie, service worker versionato, cache solo asset statici, offline senza dati autenticati, aggiornamento controllato e notifiche predisposte con testi generici;
+- tema chiaro/scuro/sistema e controlli accessibilità rafforzati.
 
 ## 0.4.1
 
