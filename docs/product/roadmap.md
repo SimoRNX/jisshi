@@ -2,7 +2,7 @@
 
 ## Fase 0 — Fondamenta
 
-Documentazione, architettura, modello dati, ruoli, threat model, CI e prototipo tecnico multitenant.
+Documentazione, architettura, modello dati, ruoli, threat model, CI e nucleo tecnico multitenant.
 
 ## Fase 1 — Prima versione utilizzabile
 

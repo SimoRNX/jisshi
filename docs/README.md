@@ -23,8 +23,7 @@
 - [Sicurezza e test automatici](security/testing.md)
 - [Privacy e conformità](compliance/privacy-compliance.md)
 - [Operazioni e rilasci](operations/releases.md)
-- [Guida di prova 0.1](operations/first-release-guide.md)
-- [Diario di sviluppo](development-log.md)
+- [Guida di prova 0.1.0](operations/first-release-guide.md)
 - [Changelog](../CHANGELOG.md)
 
 - [Come aggiornare Jisshi](operations/updating.md)

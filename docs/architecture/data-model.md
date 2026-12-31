@@ -42,7 +42,7 @@ Ogni risorsa scolastica contiene `tenant_id` e relazioni composte che includono 
 - esportazione e backup logico per tenant in formati aperti;
 - test automatici di accesso incrociato e relazioni tra tenant.
 
-## Tabelle piattaforma (0.1.1)
+## Tabelle piattaforma
 
 - `platform_roles(identity_id, role, created_at)`: ruoli globali; attualmente `superadmin`. Separata dalle membership tenant.
 - `tenants.status`: `active`, `suspended`, `archived`.
@@ -50,4 +50,4 @@ Ogni risorsa scolastica contiene `tenant_id` e relazioni composte che includono 
 - `tenants.levels`, `tenants.campuses`, `tenants.updated_at`: ordini/plessi essenziali e ultimo aggiornamento.
 - `identities.is_demo`: account dimostrativi rimovibili solo se senza membership residue e senza ruolo piattaforma.
 
-Backup completo e restore includono `platform_roles` e le nuove colonne, con whitelist tabelle/colonne. Restore di backup 0.1.0: le colonne mancanti usano i default e la migrazione successiva promuove/ricrea il superadmin in modo controllato.
+Backup completo e restore includono `platform_roles` e le nuove colonne, con whitelist tabelle/colonne. Restore di backup con schema precedente: le colonne mancanti usano i default e la migrazione successiva promuove/ricrea il superadmin in modo controllato.

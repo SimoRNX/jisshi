@@ -59,13 +59,13 @@ Se manca **ZipArchive**, abilita l'estensione PHP `zip` oppure estrai lo ZIP
 dal file manager dell'hosting e carica `app/` e `public/` accanto a
 `index.php`, senza cancellare `jisshi-config.php` o `jisshi-storage/`.
 
-## Migrazione da 0.1.0/0.1.1 monofile
+## Migrazione da installazioni precedenti in un unico file
 
-Le installazioni precedenti avevano tutta l'applicazione in `index.php`.
+Le installazioni precedenti alla struttura a pacchetto avevano tutta l'applicazione in `index.php`.
 Per aggiornarle:
 
 1. fai backup completo/database/cartella;
-2. sostituisci il vecchio `index.php` monofile con il nuovo bootstrap
+2. sostituisci il vecchio `index.php` con il bootstrap
    `index.php`, conservando `jisshi-config.php`, `jisshi-storage/` e database;
 3. accedi con l'account che aveva installato la piattaforma;
 4. avvia download/installazione pacchetto dal bootstrap;

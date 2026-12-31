@@ -28,7 +28,7 @@ I permessi sono assegnati per tenant, plesso, classe, materia, periodo e funzion
 - revoca immediata di membership, deleghe e dispositivi;
 - test automatici per ogni combinazione critica ruolo-risorsa.
 
-## Piattaforma vuota, superadmin e scuole (0.1.1)
+## Piattaforma vuota, superadmin e scuole
 
 L'installer crea una piattaforma vuota: schema, impostazioni, manutenzione/cron e un account globale **superadmin**. Non crea istituti, scuole, tenant o demo.
 
