@@ -2,6 +2,11 @@
 
 Tutte le modifiche rilevanti di Jisshi sono documentate qui e nelle release GitHub.
 
+## Non rilasciato
+
+- controlli verticali Gestioni: numerazione protocollo sequenziale alla registrazione, ricevuta pagamenti numerata, ore/formazione sicurezza PCTO, autorizzazione uscite, quorum/delibera organi, esito prima pubblicazione esami, soggetti autorizzati inclusione, programmazione comunicazioni, fattura prima pagamento contabile, validazione CIG/CUP, collegamento persona e prevenzione sovrapposizioni personale, separazione dei compiti in approvazione;
+- contesto interfaccia con scuola, ruolo, plesso o ambito intera scuola e anno scolastico visibili in topbar.
+
 ## 0.5.0
 
 - include la linea 0.4.1 non pubblicata separatamente: fonti ministeriali con avanzamento automatico, Aggiorna tutto, consultazione superadmin e automazione notturna;

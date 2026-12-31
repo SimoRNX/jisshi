@@ -42,3 +42,6 @@ La matrice completa con fonti datate, ID requisito, stati, responsabilità e tes
 | Report/API | aggregazione, minimizzazione, token hashati, scope, audit ed export controllati |
 
 La matrice descrive requisiti di prodotto e controlli verificabili; non costituisce dichiarazione di conformità normativa, accreditamento o certificazione.
+
+
+Controlli verticali: numerazione protocollo e ricevute, coerenza ore PCTO, autorizzazioni uscite, quorum/delibere, esiti esami, condivisione inclusione, programmazione comunicazioni, riferimenti contabili, sovrapposizioni personale e separazione dei compiti in approvazione sono verificati lato server prima delle transizioni di stato.
