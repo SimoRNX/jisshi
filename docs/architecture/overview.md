@@ -8,11 +8,11 @@ Il dettaglio è in [Installazione su hosting condiviso](shared-hosting.md).
 
 ## Struttura applicativa
 
-Jisshi è un **monolite modulare** in PHP, distribuito come pacchetto completo con asset già inclusi. I moduli hanno confini, permessi e test propri.
+Jisshi è un **monolite modulare Laravel 13** in PHP 8.4, distribuito come pacchetto completo con asset già inclusi. I moduli hanno confini, permessi e test propri.
 
 ## Stack
 
-- PHP 8.2 o superiore;
+- PHP 8.4 o superiore;
 - MySQL 8.0 o MariaDB 10.6 o superiore tramite PDO;
 - applicazione PHP con Bootstrap 5 e asset locali;
 - interfaccia web con asset precompilati, senza build sul server;

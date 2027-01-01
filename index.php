@@ -3,18 +3,18 @@ declare(strict_types=1);
 /*
  * Jisshi bootstrap — unico file da caricare manualmente su shared hosting.
  * Non contiene l'applicazione: scarica/verifica/estrae il pacchetto ufficiale
- * da GitHub Releases, poi delega a app/application.php. Gestisce anche
+ * da GitHub Releases, poi delega al front controller Laravel. Gestisce anche
  * aggiornamenti superadmin, staging, backup file e rollback.
  */
-const JISSHI_BOOTSTRAP_VERSION = '0.7.0';
+const JISSHI_BOOTSTRAP_VERSION = '0.8.0';
 const JISSHI_GITHUB_REPO = 'SimoRNX/jisshi';
 const JISSHI_ROOT = __DIR__;
-const JISSHI_APP_FILE = __DIR__ . '/app/application.php';
+const JISSHI_APP_FILE = __DIR__ . '/laravel/public/index.php';
 const JISSHI_CONFIG_FILE = __DIR__ . '/jisshi-config.php';
 const JISSHI_STORAGE_DIR = __DIR__ . '/jisshi-storage';
 const JISSHI_MAX_PACKAGE_BYTES = 67108864;
-const JISSHI_MAX_EXTRACTED_BYTES = 134217728;
-const JISSHI_MAX_PACKAGE_FILES = 2000;
+const JISSHI_MAX_EXTRACTED_BYTES = 268435456;
+const JISSHI_MAX_PACKAGE_FILES = 15000;
 
 function jb_h(mixed $v): string { return htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8'); }
 function jb_is_https(): bool { return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https'); }
@@ -277,16 +277,16 @@ function jb_validate_relative_path(string $path): bool {
     foreach (explode('/', $path) as $part) if ($part === '' || $part === '.' || $part === '..') return false;
     if (str_starts_with($path, 'jisshi-storage/') || $path === 'jisshi-config.php' || str_starts_with($path, '.env')) return false;
     $allowed = in_array($path, ['index.php','jisshi-release.json','LICENSE','README.md','CHANGELOG.md'], true)
-        || str_starts_with($path, 'app/') || str_starts_with($path, 'public/') || str_starts_with($path, 'docs/');
+        || str_starts_with($path, 'app/') || str_starts_with($path, 'laravel/') || str_starts_with($path, 'public/') || str_starts_with($path, 'docs/');
     if (!$allowed) return false;
     $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
-    if ($extension === 'php' && $path !== 'index.php' && !str_starts_with($path, 'app/')) return false;
+    if ($extension === 'php' && $path !== 'index.php' && !str_starts_with($path, 'app/') && !str_starts_with($path, 'laravel/')) return false;
     if (in_array($extension, ['phar','cgi','pl','py','sh','exe','dll','so'], true)) return false;
-    if (basename($path) === '.htaccess' && $path !== 'app/.htaccess') return false;
+    if (basename($path) === '.htaccess' && !in_array($path, ['app/.htaccess','laravel/.htaccess','laravel/app/.htaccess','laravel/bootstrap/.htaccess','laravel/config/.htaccess','laravel/database/.htaccess','laravel/resources/.htaccess','laravel/routes/.htaccess','laravel/storage/.htaccess','laravel/vendor/.htaccess','laravel/tests/.htaccess','laravel/public/.htaccess'], true)) return false;
     return true;
 }
 function jb_extract_package(string $zipPath, string $staging): array {
-    if (!class_exists('ZipArchive')) throw new RuntimeException('ZipArchive non è disponibile su questo hosting. Abilita l’estensione PHP zip oppure estrai lo ZIP dal file manager dell’hosting e carica le cartelle app/ e public/ accanto a index.php.');
+    if (!class_exists('ZipArchive')) throw new RuntimeException('ZipArchive non è disponibile su questo hosting. Abilita l’estensione PHP zip oppure estrai lo ZIP dal file manager dell’hosting e carica le cartelle laravel/ e public/ accanto a index.php.');
     jb_ensure_dir($staging); $zip = new ZipArchive();
     if ($zip->open($zipPath) !== true) throw new RuntimeException('Pacchetto ZIP non leggibile.');
     if ($zip->numFiles === 0 || $zip->numFiles > JISSHI_MAX_PACKAGE_FILES) { $zip->close(); throw new RuntimeException('Pacchetto ZIP con numero di file non consentito.'); }
@@ -294,7 +294,7 @@ function jb_extract_package(string $zipPath, string $staging): array {
     for ($i = 0; $i < $zip->numFiles; $i++) {
         $stat = $zip->statIndex($i); $name = (string)($stat['name'] ?? ''); $isDir = str_ends_with($name, '/'); $relative = rtrim($name, '/');
         if (!$isDir && !jb_validate_relative_path($relative)) { $zip->close(); throw new RuntimeException('Pacchetto rifiutato: percorso non consentito “' . $name . '”.'); }
-        if ($isDir && $relative !== '' && !preg_match('#^(app|public|docs)(/.*)?$#', $relative)) { $zip->close(); throw new RuntimeException('Pacchetto rifiutato: cartella non consentita “' . $name . '”.'); }
+        if ($isDir && $relative !== '' && !preg_match('#^(app|laravel|public|docs)(/.*)?$#', $relative)) { $zip->close(); throw new RuntimeException('Pacchetto rifiutato: cartella non consentita “' . $name . '”.'); }
         $opsys = 0; $attributes = 0;
         if (method_exists($zip, 'getExternalAttributesIndex')) {
             $zip->getExternalAttributesIndex($i, $opsys, $attributes); $mode = ($attributes >> 16) & 0xFFFF;
@@ -305,7 +305,7 @@ function jb_extract_package(string $zipPath, string $staging): array {
         if (!$isDir) $entries[] = $relative;
     }
     if (count($entries) !== count(array_unique($entries))) { $zip->close(); throw new RuntimeException('Pacchetto rifiutato: contiene file duplicati.'); }
-    foreach (['index.php','app/application.php','jisshi-release.json','public/assets/vendor/bootstrap/css/bootstrap.min.css','public/assets/vendor/bootstrap/js/bootstrap.bundle.min.js','public/assets/css/jisshi.css'] as $required) {
+    foreach (['index.php','laravel/public/index.php','laravel/vendor/autoload.php','laravel/composer.json','laravel/composer.lock','jisshi-release.json','public/assets/vendor/bootstrap/css/bootstrap.min.css','public/assets/vendor/bootstrap/js/bootstrap.bundle.min.js','public/assets/css/jisshi.css'] as $required) {
         if (!in_array($required, $entries, true)) { $zip->close(); throw new RuntimeException('Pacchetto Jisshi incompleto: manca ' . $required . '.'); }
     }
     if (!$zip->extractTo($staging)) { $zip->close(); throw new RuntimeException('Estrazione del pacchetto non riuscita. Controlla permessi e spazio disponibile.'); }
@@ -333,7 +333,7 @@ function jb_copy_file(string $from, string $to): void {
 function jb_list_managed_files(): array {
     $files = [];
     foreach (['index.php','jisshi-release.json','LICENSE','README.md','CHANGELOG.md'] as $file) if (is_file(JISSHI_ROOT . '/' . $file)) $files[] = $file;
-    foreach (['app','public','docs'] as $dir) {
+    foreach (['app','laravel','public','docs'] as $dir) {
         $base = JISSHI_ROOT . '/' . $dir; if (!is_dir($base)) continue;
         $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($base, FilesystemIterator::SKIP_DOTS));
         foreach ($iterator as $item) if ($item->isFile() && !$item->isLink()) $files[] = $dir . '/' . str_replace('\\', '/', substr($item->getPathname(), strlen($base) + 1));
@@ -428,7 +428,7 @@ function jb_resume_or_rollback(string $mode, ?PDO $pdo, ?array $config, ?int $id
 }
 function jb_installer_page(): void {
     $hasConfig = is_file(JISSHI_CONFIG_FILE); $hasApp = is_file(JISSHI_APP_FILE); $state = jb_read_state();
-    $checks = [['PHP ' . PHP_VERSION, version_compare(PHP_VERSION, '8.2.0', '>=')],['PDO MySQL', extension_loaded('pdo_mysql')],
+    $checks = [['PHP ' . PHP_VERSION, version_compare(PHP_VERSION, '8.4.0', '>=')],['PDO MySQL', extension_loaded('pdo_mysql')],
         ['ZipArchive', class_exists('ZipArchive')],['Download HTTPS', function_exists('curl_init') || (bool)ini_get('allow_url_fopen')],
         ['Cartella scrivibile', is_writable(JISSHI_ROOT)],['Cron', true]];
     $checkHtml = '';
@@ -451,7 +451,7 @@ function jb_installer_page(): void {
         . '<label>ZIP release ufficiale<input type="file" name="package" accept=".zip,application/zip" required></label>'
         . '<label>SHA-256 atteso<input name="sha256" pattern="[A-Fa-f0-9]{64}" required autocomplete="off" placeholder="64 caratteri esadecimali"></label>'
         . '<div class="actions"><button class="secondary" type="submit">Verifica e installa ZIP</button></div></form>'
-        . '<p class="muted">Se ZipArchive non è disponibile, estrai lo ZIP dal file manager dell’hosting e carica <code>app/</code> e <code>public/</code> accanto a <code>index.php</code>, senza cancellare <code>jisshi-config.php</code> o <code>jisshi-storage/</code>.</p></section>';
+        . '<p class="muted">Se ZipArchive non è disponibile, estrai lo ZIP dal file manager dell’hosting e carica <code>laravel/</code> e <code>public/</code> accanto a <code>index.php</code>, senza cancellare <code>jisshi-config.php</code> o <code>jisshi-storage/</code>.</p></section>';
     if (in_array((string)($state['phase'] ?? ''), ['applying','staged'], true)) {
         $body .= '<section class="card"><h2>Aggiornamento interrotto</h2><p>È presente uno staging verificato. Puoi riprenderlo oppure tornare ai file precedenti.</p><div class="actions">'
             . '<form method="post"><input type="hidden" name="_csrf" value="' . jb_h(jb_csrf()) . '"><input type="hidden" name="action" value="bootstrap_resume"><button type="submit">Riprendi aggiornamento</button></form>'
@@ -502,4 +502,4 @@ if ($jbNeedsBootstrap) {
     if (!is_file(JISSHI_APP_FILE) || (($_GET['bootstrap'] ?? '') === '1')) { jb_installer_page(); exit; }
 }
 jb_nightly_auto_update();
-require JISSHI_APP_FILE;
+require JISSHI_APP_FILE; // Front controller Laravel 13
