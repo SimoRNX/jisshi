@@ -1,12 +1,9 @@
 name: CI
-
 on:
   push:
   pull_request:
-
 permissions:
   contents: read
-
 jobs:
   php-mysql:
     runs-on: ubuntu-latest
@@ -27,16 +24,30 @@ jobs:
           --health-retries=20
     steps:
       - uses: actions/checkout@v7
-      - name: Installa PHP
+      - name: Installa PHP 8.4 e Composer
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.3'
-          extensions: pdo_mysql, mbstring, openssl, json
+          php-version: '8.4'
+          extensions: ctype, curl, dom, fileinfo, filter, hash, mbstring, openssl, pcre, pdo_mysql, session, tokenizer, xml, zip
+          tools: composer:v2
+      - name: Valida Composer e installa dipendenze Laravel
+        working-directory: laravel
+        run: |
+          composer validate --strict
+          composer install --no-interaction --prefer-dist
+          composer audit --locked
+      - name: Test Laravel
+        working-directory: laravel
+        run: php artisan test
+      - name: Prepara vendor production precompilato
+        working-directory: laravel
+        run: composer install --no-dev --optimize-autoloader --no-interaction
       - name: Controlla sintassi PHP
         run: |
           php -l index.php
           php -l tests/run.php
-      - name: Esegui tutti i test automatici
+          php -l laravel/bootstrap/app.php
+      - name: Test equivalenza HTTP/MySQL e pacchetto shared hosting
         env:
           JISSHI_TEST_DB_HOST: 127.0.0.1
           JISSHI_TEST_DB_PORT: 3306
