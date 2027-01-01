@@ -1,6 +1,6 @@
 {
   "name": "jisshi/jisshi",
-  "description": "Piattaforma scolastica multitenant",
+  "description": "Piattaforma scolastica multitenant Laravel",
   "license": "AGPL-3.0-or-later",
   "type": "project",
   "require": {
@@ -19,7 +19,7 @@
     "ext-session": "*",
     "ext-tokenizer": "*",
     "ext-xml": "*",
-    "laravel/framework": "^13.17"
+    "laravel/framework": "^13.50"
   },
   "require-dev": {
     "fakerphp/faker": "^1.23",
@@ -32,7 +32,19 @@
       "App\\": "app/",
       "Database\\Factories\\": "database/factories/",
       "Database\\Seeders\\": "database/seeders/"
-    }
+    },
+    "files": [
+      "app/Domain/Foundation.php",
+      "app/Domain/PresentationIdentity.php",
+      "app/Domain/References.php",
+      "app/Domain/SchoolPages.php",
+      "app/Domain/Modules.php",
+      "app/Domain/IdentitySecurity.php",
+      "app/Domain/Platform.php",
+      "app/Domain/Actions.php",
+      "app/Domain/BackupIntegrations.php",
+      "app/Domain/Kernel.php"
+    ]
   },
   "autoload-dev": {
     "psr-4": {
@@ -40,12 +52,19 @@
     }
   },
   "scripts": {
-    "test": "php artisan test"
+    "test": "php artisan test",
+    "post-autoload-dump": [
+      "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
+      "@php artisan package:discover --ansi"
+    ]
   },
   "config": {
     "optimize-autoloader": true,
     "preferred-install": "dist",
-    "sort-packages": true
+    "sort-packages": true,
+    "allow-plugins": {
+      "php-http/discovery": true
+    }
   },
   "minimum-stability": "stable",
   "prefer-stable": true

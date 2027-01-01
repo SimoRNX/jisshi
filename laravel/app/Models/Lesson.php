@@ -1,0 +1,4 @@
+<?php
+namespace App\Models;
+use Illuminate\Database\Eloquent\Model;
+class Lesson extends Model { use \App\Models\Concerns\BelongsToTenant; protected $table='lessons'; protected $guarded=[]; public $timestamps=false;  }

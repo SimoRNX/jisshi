@@ -2,9 +2,9 @@
 
 ## Stato
 
-Il runtime rilasciato è un monolite modulare PHP senza framework applicativo. Laravel non è ancora adottato: nessuna parte della release corrente deve essere descritta come applicazione Laravel finché il front controller, le rotte e i moduli non sono eseguiti dal framework e verificati dai test di equivalenza.
+Il runtime 0.8.0 è Laravel 13: front controller, routing/controller, Blade, Eloquent, migrazioni, coda e scheduler sono eseguiti dal framework. I moduli di dominio sono separati in `laravel/app/Domain/` e preservano URL, API, interfaccia, PWA, dati e workflow esistenti.
 
-La migrazione è approvata come direzione architetturale, con adozione incrementale e reversibile. Non è un riscrittura in un unico rilascio.
+Il cutover è reversibile tramite backup file del bootstrap e preservazione di configurazione, storage e database.
 
 ## Obiettivo e vincoli non negoziabili
 
@@ -16,7 +16,7 @@ La migrazione è approvata come direzione architetturale, con adozione increment
 - Piattaforma inizialmente vuota, superadmin globale, tenant logici con `tenant_id`, isolamento e autorizzazioni lato server.
 - Nessun dato personale in log, test, screenshot o pacchetti; asset esclusivamente locali.
 
-Laravel 13 richiede PHP 8.3 o superiore e le estensioni Ctype, cURL, DOM, Fileinfo, Filter, Hash, Mbstring, OpenSSL, PCRE, PDO, Session, Tokenizer e XML. Il requisito di progetto è PHP 8.4 o superiore, sopra il minimo del framework, per allineare runtime e supporto di sicurezza. Il passaggio alza quindi il requisito minimo corrente PHP 8.2: il bootstrap deve bloccare l'aggiornamento con messaggio chiaro e mantenere disponibile l'ultima release compatibile finché l'hosting non offre PHP 8.4.
+Laravel 13 richiede PHP 8.3 o superiore e le estensioni Ctype, cURL, DOM, Fileinfo, Filter, Hash, Mbstring, OpenSSL, PCRE, PDO, Session, Tokenizer e XML. Il requisito di progetto è PHP 8.4 o superiore, sopra il minimo del framework, per allineare runtime e supporto di sicurezza. Il requisito minimo è PHP 8.4: su hosting con PHP inferiore restare sull'ultima release compatibile finché il runtime non viene aggiornato.
 
 ## Librerie
 

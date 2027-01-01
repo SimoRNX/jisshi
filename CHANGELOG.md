@@ -2,6 +2,13 @@
 
 Tutte le modifiche rilevanti di Jisshi sono documentate qui e nelle release GitHub.
 
+## 0.8.0
+
+- runtime Laravel 13 su PHP 8.4 e MySQL 8/MariaDB 10.6+, con routing/controller, Blade, Eloquent sulle tabelle esistenti, migrazione baseline idempotente, global scope tenant, coda/scheduler database e manutenzione senza worker permanente;
+- moduli dominio separati per fondamenta, presentazione/identità, riferimenti ministeriali, pagine scuola, Gestioni, sicurezza account, piattaforma, azioni, backup/integrazioni e kernel applicativo, preservando URL, API v1, interfaccia, PWA, sessioni, MFA/passkey, impersonificazione e backup;
+- pacchetto shared hosting precompilato con `composer.lock`, vendor production, SBOM/licenze, manifest SHA-256, bootstrap `index.php` unico file manuale, staging, backup file, aggiornamento riprendibile e rollback verso file precedenti;
+- requisito PHP aggiornato a 8.4; configurazione, storage e database esistenti preservati durante aggiornamento.
+
 ## 0.7.0
 
 - decisione architetturale e piano incrementale di migrazione a Laravel 13 su PHP 8.4, MySQL 8 e Bootstrap 5.3, con pacchetto precompilato per hosting condiviso, preservazione di dati/API/interfaccia/PWA e test di equivalenza; il runtime di questa release resta il monolite PHP corrente;

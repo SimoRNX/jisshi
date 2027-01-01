@@ -37,7 +37,7 @@ Non servono Composer, npm, shell o comandi manuali sul server.
 
 ## Requisiti minimi
 
-- PHP 8.2 o superiore;
+- PHP 8.4 o superiore;
 - MySQL 8.0 o MariaDB 10.6 o superiore;
 - PDO MySQL, mbstring, OpenSSL, JSON, ctype, tokenizer, XML e fileinfo;
 - permessi di scrittura nella cartella di installazione;

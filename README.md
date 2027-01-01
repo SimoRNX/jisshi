@@ -6,9 +6,9 @@ Jisshi unisce registro elettronico, segreteria didattica e digitale, valutazione
 
 ## Stato
 
-Versione **0.7.0**: un piccolo `index.php` **bootstrap** scarica da GitHub Releases il pacchetto applicativo separato, lo verifica con SHA-256/manifest e lo estrae su shared hosting. L'applicazione crea una **piattaforma vuota con superadmin**, scuole gestite solo dal superadmin, demo solo su richiesta esplicita, interfaccia Bootstrap 5 + design system Jisshi con asset locali, registro, anagrafiche e relazioni strutturate, configurazione guidata per percorsi multipli, plesso principale collegato, sezioni A–Z e indirizzi, riferimenti ministeriali ufficiali aggiornabili in modo controllato con JSON preferito, download/parsing streaming ed elaborazione a blocchi, area famiglia/studente, scrutini e pagelle, comunicazioni, colloqui, import con anteprima, backup completo e selettivo per scuola, avviso aggiornamenti e manutenzione con o senza cron.
+Versione **0.8.0**: runtime Laravel 13 su PHP 8.4, MySQL 8/MariaDB 10.6+ e Bootstrap 5.3 locale. un piccolo `index.php` **bootstrap** scarica da GitHub Releases il pacchetto applicativo separato, lo verifica con SHA-256/manifest e lo estrae su shared hosting. L'applicazione crea una **piattaforma vuota con superadmin**, scuole gestite solo dal superadmin, demo solo su richiesta esplicita, interfaccia Bootstrap 5 + design system Jisshi con asset locali, registro, anagrafiche e relazioni strutturate, configurazione guidata per percorsi multipli, plesso principale collegato, sezioni A–Z e indirizzi, riferimenti ministeriali ufficiali aggiornabili in modo controllato con JSON preferito, download/parsing streaming ed elaborazione a blocchi, area famiglia/studente, scrutini e pagelle, comunicazioni, colloqui, import con anteprima, backup completo e selettivo per scuola, avviso aggiornamenti e manutenzione con o senza cron.
 
-Per provarla su hosting condiviso PHP/MySQL carica **solo il bootstrap `index.php`** nella cartella pubblica e apri l'indirizzo nel browser: scaricherà il pacchetto ufficiale, poi l'installer creerà solo la piattaforma vuota e il superadmin, nessuna scuola e nessuna demo. Se il download HTTPS è bloccato, carica manualmente lo ZIP ufficiale con SHA-256. Guida: [Come aggiornare Jisshi](docs/operations/updating.md).
+Per provarla su hosting condiviso PHP 8.4/MySQL carica **solo il bootstrap `index.php`** nella cartella pubblica e apri l'indirizzo nel browser: scaricherà il pacchetto ufficiale, poi l'installer creerà solo la piattaforma vuota e il superadmin, nessuna scuola e nessuna demo. Se il download HTTPS è bloccato, carica manualmente lo ZIP ufficiale con SHA-256. Guida: [Come aggiornare Jisshi](docs/operations/updating.md).
 
 ## Caratteristiche
 
@@ -18,7 +18,7 @@ Per provarla su hosting condiviso PHP/MySQL carica **solo il bootstrap `index.ph
 - esportazione completa dei dati in formati aperti;
 - accessibilità, semplicità e documentazione in italiano;
 - funzioni e flussi documentati con ruoli, scadenze, evidenze, conservazione, privacy, sicurezza e accessibilità applicabili;
-- installazione su hosting condiviso PHP/MySQL caricando manualmente solo il bootstrap `index.php`; codice, template, Bootstrap, icone e asset arrivano nel pacchetto release separato, anche senza cron job.
+- installazione su hosting condiviso PHP 8.4/MySQL caricando manualmente solo il bootstrap `index.php`; codice, template, Bootstrap, icone e asset arrivano nel pacchetto release separato, anche senza cron job.
 
 ## Documentazione
 
