@@ -551,7 +551,7 @@ check((int)$q("SELECT COUNT(*) c FROM `{$prefix}people`")['c'] >= 5, 'Anagrafich
 check(contains($configAfter['body'],'value="Z"')||(int)$q("SELECT COUNT(*) c FROM `{$prefix}classes` WHERE section='Z'")['c']>=3,'Sezioni A-Z selezionabili oltre H con duplicati rimossi');
 // Scrutini/pagelle demo Aurora
 $adminGrades=http('GET',$base.'?page=grades',$jar('admin'));
-http('POST',$base.'?page=grades',$jar('admin'),['_csrf'=>csrf($adminGrades['body']),'action'=>'create_assessment_period','name'=>'Primo quadrimestre test','period_type'=>'quadrimestre','starts_on'=>date('Y-09-01'),'ends_on'=>date('Y-m-d')]);
+http('POST',$base.'?page=grades',$jar('admin'),['_csrf'=>csrf($adminGrades['body']),'action'=>'create_assessment_period','name'=>'Primo quadrimestre test','period_type'=>'quadrimestre','starts_on'=>date('Y-m-d',strtotime('-120 days')),'ends_on'=>date('Y-m-d')]);
 $period=$q("SELECT id FROM `{$prefix}assessment_periods` WHERE name='Primo quadrimestre test'");
 $giuliaClass=(int)$q("SELECT class_id FROM `{$prefix}students` WHERE first_name='Giulia'")['class_id'];
 $adminGrades=http('GET',$base.'?page=grades',$jar('admin'));
